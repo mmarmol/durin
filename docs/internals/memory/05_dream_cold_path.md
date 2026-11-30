@@ -518,9 +518,13 @@ acquiring a published skill (search a registry, pull a safe allowlisted seed)
 over authoring from scratch, then calls `skill_write`. Its prompt lists the
 retired skills with their replacements, and its `skill_write` door refuses a
 retired name (`../skills/02_lifecycle_and_curation.md`). It does nothing on a
-one-off. It cannot edit a local skill; duplicates are stopped before they reach
-it — the signal pass sees the catalog, a gap named after an existing skill is
-logged as an improvement on that skill, and curation makes that change. It
+one-off. It cannot edit a local skill. A duplicate is stopped at three points:
+the signal pass sees the catalog and the skills nearest to the turns; a gap
+named after an existing skill is logged as an improvement on that skill; and
+before authoring, the pass is shown the installed skills nearest to each gap
+with their whole descriptions and closes a covered gap with
+`skill_gap_covered`, which logs what the covering skill lacks as an
+improvement on it. Curation makes those changes. It
 is a sync wrapper over the async runner so the cron can call it in a thread.
 
 The gaps stay open until they close, so on a quiet night the pass would send

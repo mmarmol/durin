@@ -272,6 +272,7 @@ def run_extract_for_session(
             skill_loads=extract_skill_calls(new_msgs, workspace=workspace,
                                             first_turn=cursor + 1),
             llm_invoke=llm_invoke, model=model, session=jsonl_path.stem,
+            vector_index=vector_index,
         )
     # What follows the last piece is turns that produced no answer, left out.
     set_extract_cursor(jsonl_path, total)

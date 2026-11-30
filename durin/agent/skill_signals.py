@@ -45,8 +45,11 @@ covers and that is likely to recur. Set "skill" to "new:<short-working-name>".
 Rules:
 - Only signals that generalize. A correction specific to THIS task (a particular \
 value, name, or one-off preference) is NOT a skill signal — skip it.
-- A gap is only for work no skill in EXISTING SKILLS covers. If one covers it, \
-even in part, report a "correction" on that skill instead. If a gap under \
+- A gap is only for work no skill covers. Check SKILLS CLOSEST TO THIS \
+CONVERSATION first — the installed skills nearest to these turns, each with \
+its whole description — then EXISTING SKILLS. If one covers the work, even in \
+part or under another name, report a "correction" on that skill instead; a \
+procedure carried out without loading the skill that covers it is not a gap. If a gap under \
 GAPS ALREADY FLAGGED is the same procedure, use its name. At most one gap per \
 procedure.
 - Ground every signal in the turns. Do not invent.
@@ -63,6 +66,9 @@ failed or a guess the turns did not confirm.
 SKILLS LOADED (name @ turn):
 {loads}
 
+SKILLS CLOSEST TO THIS CONVERSATION (name: whole description):
+{closest}
+
 EXISTING SKILLS (name: what it covers):
 {catalog}
 
@@ -78,16 +84,41 @@ JSON:"""
 # in a line, without letting a large catalog crowd out the turns. The names
 # are never cut — a skill the pass cannot see reads as a gap — so when the
 # catalog outgrows the budget it is the descriptions that shrink, all alike.
-_CATALOG_DESCRIPTION_CHARS = 140
+#
+# The budget follows the model: a fixed one left each of some 150 skills
+# twenty-odd characters of description on a model with a million tokens of
+# room, and the pass logged gaps for procedures those skills covered. It is a
+# share of the memory model's context window, never less than the floor, so a
+# small model still gets the shrunken list and a large one the whole text.
+_CATALOG_DESCRIPTION_CHARS = 1024
 _CATALOG_CHARS = 8000
+_CATALOG_WINDOW_SHARE = 0.05
+_CHARS_PER_TOKEN = 3
 # Below this a description is too short to say anything; the name stands alone.
 _CATALOG_DESCRIPTION_FLOOR = 20
 _OPEN_GAPS_SHOWN = 20
+# The skills shown in full whatever the catalog's size: the nearest to the turns.
+_CLOSEST_SKILLS = 8
 
 
-def _catalog_text(workspace: Path) -> str:
+def _catalog_budget() -> int:
+    """Characters the catalog may take: a share of the memory model's window."""
+    try:
+        from durin.config.loader import load_config
+        from durin.memory.model_resolve import resolve_aux_preset
+        from durin.providers.factory import preset_context_window
+
+        config = load_config()
+        window = preset_context_window(config, resolve_aux_preset(config, purpose="memory"))
+    except Exception:  # noqa: BLE001 — no usable config: the floor
+        return _CATALOG_CHARS
+    return max(_CATALOG_CHARS, int(window * _CHARS_PER_TOKEN * _CATALOG_WINDOW_SHARE))
+
+
+def _catalog_text(workspace: Path, budget: int | None = None) -> str:
     from durin.agent.skills_store import list_skills_info
 
+    budget = _catalog_budget() if budget is None else budget
     skills = sorted(
         ((str(info["name"]), " ".join(str(info.get("description") or "").split()))
          for info in list_skills_info(workspace)),
@@ -98,7 +129,7 @@ def _catalog_text(workspace: Path) -> str:
     # for each description.
     names_cost = sum(len(name) + 5 for name, _ in skills)
     allowance = min(_CATALOG_DESCRIPTION_CHARS,
-                    max(0, (_CATALOG_CHARS - names_cost) // len(skills)))
+                    max(0, (budget - names_cost) // len(skills)))
     if allowance < _CATALOG_DESCRIPTION_FLOOR:
         allowance = 0
     lines = []
@@ -123,7 +154,8 @@ def _open_gaps_text(workspace: Path) -> str:
 
 
 def build_skill_signal_prompt(turns: str, skill_loads: list[dict], *,
-                              catalog: str = "(none)", open_gaps: str = "(none)") -> str:
+                              catalog: str = "(none)", open_gaps: str = "(none)",
+                              closest: str = "(none)") -> str:
     # A skill counts as loaded whether the agent opened it with skill_view or
     # read its SKILL.md directly; missing either makes a covered procedure
     # look like a gap. A run of one of its scripts shows with its outcome, so
@@ -143,6 +175,7 @@ def build_skill_signal_prompt(turns: str, skill_loads: list[dict], *,
     # reacts to what the agent just did), so keep the most recent turns — unlike
     # entity discovery, which head-truncates because identity facts come early.
     return _SKILL_SIGNAL_PROMPT.format(loads=loads, catalog=catalog, open_gaps=open_gaps,
+                                       closest=closest,
                                        turns=turns[-12000:])
 
 
@@ -191,6 +224,7 @@ def discover_skill_signals(
     llm_invoke: LLMInvoke | None = None,
     model: str | None = None,
     session: str | None = None,
+    vector_index: Any | None = None,
 ) -> list[dict]:
     """Detect skill corrections/gaps in ``turns`` and log them as observations.
 
@@ -203,9 +237,13 @@ def discover_skill_signals(
     llm_invoke = llm_invoke or default_llm_invoke
     if not turns.strip():
         return []
+    from durin.agent.skill_lookup import closest_skills_text
+
     prompt = build_skill_signal_prompt(
         turns, skill_loads or [],
-        catalog=_catalog_text(workspace), open_gaps=_open_gaps_text(workspace))
+        catalog=_catalog_text(workspace), open_gaps=_open_gaps_text(workspace),
+        closest=closest_skills_text(workspace, turns, limit=_CLOSEST_SKILLS,
+                                    vector_index=vector_index) or "(none)")
     resp = llm_invoke(prompt, model=model) if model else llm_invoke(prompt)
     raw = resp.text if isinstance(resp, LLMResponse) else str(resp)
     signals = parse_skill_signals(raw)

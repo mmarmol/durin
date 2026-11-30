@@ -368,8 +368,19 @@ of steps, a how-to to follow again later — capture it as a skill. A skill is \
 a step-by-step procedure to FOLLOW, not a fact and not a one-off. Author \
 skills only for the gaps listed.
 
-For each reusable procedure you find, prefer acquiring an existing published \
-skill over writing one from scratch:
+FIRST decide, for each gap, whether a skill you already have covers its \
+procedure. EXISTING SKILLS CLOSEST TO EACH GAP below lists the installed \
+skills nearest to each gap, each with its whole description; search for more \
+with `memory_search` (`kinds="skill"`) and read a candidate's SKILL.md with \
+`read_file` before you decide. When one covers the procedure — even under \
+another name, or as part of a broader skill — do NOT author: call \
+`skill_gap_covered` with the gap and that skill, and pass in `missing` what \
+the gap's sessions show working that the skill does not say yet. A second \
+skill for a procedure an existing one covers is the worst outcome of this \
+pass: the agent then finds two answers and the two drift apart.
+
+Only for a gap no installed skill covers, prefer acquiring an existing \
+published skill over writing one from scratch:
 1. Call `skill_search` with a short query to see if a registry already has it.
 2. If a strong hit exists, call `skill_acquire_seed` with that hit's ref. The \
 security gate runs automatically, so you only ever receive SAFE, allowlisted \
@@ -378,8 +389,7 @@ seed, adapt it to what the sessions show and save it with `skill_write`.
 3. If search finds nothing usable, or `skill_acquire_seed` returns null, AUTHOR \
 the skill yourself from the gap and its evidence via `skill_write`.
 
-Reuse/extend an existing LOCAL skill instead of duplicating it. If no gap \
-holds a reusable procedure, do nothing — don't call any tool.
+If a gap holds no reusable procedure, leave it — call no tool for it.
 
 Author every skill entirely in ENGLISH — name, description, body — even when \
 the sessions are in another language. Descriptions state that their triggers \
@@ -488,6 +498,9 @@ def _skill_extract_messages(
         f" (seen on {gap['occasions']} occasion(s))"
         for gap in gaps)
     user_parts = [f"=== LOGGED GAPS ===\n{gap_lines}"]
+    closest = _gap_closest_skills(workspace, gaps)
+    if closest:
+        user_parts.append(closest)
     evidence = _gap_evidence(workspace, gaps)
     if evidence:
         user_parts.append(evidence)
@@ -520,6 +533,32 @@ def _skill_extract_messages(
              principles=principles_block)},
         {"role": "user", "content": "\n\n".join(user_parts)},
     ]
+
+
+# How many installed skills are shown next to each gap, each in full.
+_GAP_CLOSEST_SKILLS = 5
+
+
+def _gap_closest_skills(workspace: Path, gaps: list[dict]) -> str:
+    """The installed skills nearest to each gap, with their whole descriptions.
+
+    The extractor used to see the catalog as names alone, and authored skills
+    for procedures existing ones covered under another name. A catalog does
+    not fit the prompt once it grows, so the question is put to a search over
+    every skill, per gap, and only what comes back is shown in full."""
+    from durin.agent.skill_lookup import closest_skills_text
+
+    blocks = []
+    for gap in gaps:
+        name = str(gap.get("skill") or "")
+        text = " ".join([name[4:].replace("-", " "), str(gap.get("issue") or ""),
+                         str(gap.get("improvement") or "")])
+        found = closest_skills_text(workspace, text, limit=_GAP_CLOSEST_SKILLS)
+        blocks.append(f"[{name}]\n{found or '(no installed skill matches)'}")
+    return ("=== EXISTING SKILLS CLOSEST TO EACH GAP ===\n"
+            "Found by searching every installed skill with the gap's own text. "
+            "Decide from these, and from what you search and read yourself, "
+            "whether the gap is already covered.\n\n" + "\n\n".join(blocks))
 
 
 # What the ends of the gaps' sessions may take of the request in all, and the
@@ -647,8 +686,10 @@ def _build_skill_extract_tools(workspace: Path, fs: Any,
     from durin.agent.tools.dependents import DependentsTool
     from durin.agent.tools.filesystem import EditFileTool, ReadFileTool
     from durin.agent.tools.list_workflows import ListWorkflowsTool
+    from durin.agent.tools.memory_search import MemorySearchTool
     from durin.agent.tools.registry import ToolRegistry
     from durin.agent.tools.skill_acquire_seed import SkillAcquireSeedTool
+    from durin.agent.tools.skill_gap_covered import SkillGapCoveredTool
     from durin.agent.tools.skill_search import SkillSearchTool
     from durin.agent.tools.skill_write import SkillWriteTool
     from durin.agent.tools.workflow_script_write import WorkflowScriptWriteTool
@@ -676,6 +717,13 @@ def _build_skill_extract_tools(workspace: Path, fs: Any,
     # how often a gap was seen holds only if nothing else can be authored.
     tools.register(SkillWriteTool(workspace=workspace, gate_mode="hard",
                                   only_names=gap_names))
+    # Deciding that a gap is already covered: search the installed skills the
+    # way the agent does, and close the gap against the one that covers it.
+    try:
+        tools.register(MemorySearchTool(workspace=workspace))
+    except Exception:  # noqa: BLE001 — the closest skills are in the prompt either way
+        pass
+    tools.register(SkillGapCoveredTool(workspace=workspace, gap_names=gap_names))
     tools.register(SkillSearchTool(workspace=workspace, registries=registries,
                                    allowlist=allowlist, limit=limit))
     tools.register(SkillAcquireSeedTool(workspace=workspace, allowlist=allowlist))
@@ -845,6 +893,9 @@ async def _skill_extract_async(
         return '"ok": true' in (ev.get("detail") or "")
 
     touched = sum(1 for ev in (result.tool_events or []) if _authored(ev))
+    gaps_covered = sum(1 for ev in (result.tool_events or [])
+                       if ev.get("name") == "skill_gap_covered" and ev.get("status") == "ok"
+                       and '"ok": true' in (ev.get("detail") or ""))
     gaps_closed = _resolve_gap_observations(workspace)
     # A run that reached its answer and left a gap unauthored turned it down;
     # a run that failed says nothing about the gap.
@@ -859,11 +910,11 @@ async def _skill_extract_async(
     duration_ms = int((time.perf_counter() - t0) * 1000)
     _emit("memory.dream.skill_extract", skills_touched=touched,
           gaps_closed=gaps_closed, gaps_waiting=gaps_waiting,
-          gaps_given_up=gaps_given_up,
+          gaps_given_up=gaps_given_up, gaps_covered=gaps_covered,
           duration_ms=duration_ms, stop_reason=result.stop_reason)
     logger.info("skill-extract dream: {} skill(s) touched, {} gap(s) closed, {} given up "
                 "in {}ms ({})", touched, gaps_closed, gaps_given_up, duration_ms,
                 result.stop_reason)
     return {"skills_touched": touched, "gaps_closed": gaps_closed,
-            "gaps_given_up": gaps_given_up,
+            "gaps_given_up": gaps_given_up, "gaps_covered": gaps_covered,
             "duration_ms": duration_ms, "stop_reason": result.stop_reason}

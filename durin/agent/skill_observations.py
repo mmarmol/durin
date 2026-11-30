@@ -356,6 +356,45 @@ def note_gap_handovers(workspace: Path, names: list[str]) -> int:
     return closed
 
 
+@_under_store_lock
+def close_gap_as_covered(workspace: Path, name: str, covered_by: str) -> dict:
+    """Close the open gap ``name`` because the skill ``covered_by`` already
+    covers its procedure.
+
+    The gap becomes one DECLINED record for its name — the newest, carrying
+    every session — like a gap the extractor left unauthored, so later
+    sightings land on it and stay closed; ``covered_by`` records which skill
+    answered it. Returns ``{"closed": n}`` with the records it read as one, or
+    an ``error``."""
+    from durin.agent.skill_retirements import name_key
+
+    workspace = Path(workspace)
+    key = name_key(name)
+    records = _read_records(_active_path(workspace))
+    group = [r for r in records
+             if r.get("status") == "OPEN" and str(r.get("skill", "")).startswith("new:")
+             and name_key(str(r["skill"])[4:]) == key]
+    if not group:
+        return {"error": f"no open gap named {name!r}"}
+    keep = group[-1]
+    sessions: list[str] = []
+    for rec in group:
+        sessions += [s for s in rec.get("sessions") or [] if s not in sessions]
+    keep.update({
+        "sessions": sessions, "count": sum(int(r.get("count", 1)) for r in group),
+        "first_seen": min(str(r.get("first_seen") or "") for r in group),
+        "status": "DECLINED", "resolved_at": _today(), "covered_by": covered_by,
+        "closed_reason": f"covered by the existing skill {covered_by}",
+    })
+    dropped = {id(r) for r in group[:-1]}
+    _write_records(_active_path(workspace), [r for r in records if id(r) not in dropped])
+    _store_init(workspace).auto_commit(
+        f"observation(#{keep['id']} {keep['skill']}): covered by {covered_by}")
+    _emit("skill.observation_resolved", skill=str(keep.get("skill", "")),
+          kind="gap", disposition="declined")
+    return {"closed": len(group), "id": keep["id"]}
+
+
 def _reopen_applied(workspace: Path, records: list[dict], skill: str, issue: str,
                     improvement: str, session: str | None) -> dict | None:
     """Reopen the APPLIED record this issue matches, if any; written, not committed.

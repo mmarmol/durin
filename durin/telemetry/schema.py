@@ -1638,6 +1638,8 @@ class MemoryDreamSkillExtractEvent(TypedDict):
     gaps_waiting: NotRequired[int]
     # Gaps closed because the pass was handed them repeatedly and authored none.
     gaps_given_up: NotRequired[int]
+    # Gaps closed because the pass found an installed skill already covers them.
+    gaps_covered: NotRequired[int]
     duration_ms: NotRequired[int]
     stop_reason: NotRequired[str]
     skipped: NotRequired[str]  # "no_gaps" | "unchanged"

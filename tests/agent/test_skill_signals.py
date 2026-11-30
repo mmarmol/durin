@@ -242,11 +242,77 @@ def test_a_catalog_larger_than_the_budget_still_names_every_skill(tmp_path):
         skill.write_text(f"---\nname: {name}\ndescription: {'Does a long thing. ' * 20}\n"
                          f"---\n# {name}\n", encoding="utf-8")
 
-    text = _catalog_text(tmp_path)
+    text = _catalog_text(tmp_path, budget=_CATALOG_CHARS)
 
     assert all(f"- {name}" in text for name in names)
     assert "not listed" not in text
     assert len(text) <= _CATALOG_CHARS
+
+
+def _described_skills(ws, count):
+    names = [f"procedure-number-{i:03d}-for-some-system" for i in range(count)]
+    for name in names:
+        skill = ws / "skills" / name / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(f"---\nname: {name}\ndescription: {'Does a long thing. ' * 20}\n"
+                         f"---\n# {name}\n", encoding="utf-8")
+    return names
+
+
+def test_the_catalog_budget_follows_the_memory_models_window(tmp_path, monkeypatch):
+    """Live, a fixed 8,000 characters left each of ~150 skills about 26
+    characters of description on a model with a million tokens of room, and
+    the pass logged gaps for procedures those skills covered. The budget is a
+    share of the model's window, never under the old floor."""
+    import durin.agent.skill_signals as signals
+    import durin.providers.factory as factory
+
+    _described_skills(tmp_path, 150)
+    whole = " ".join(("Does a long thing. " * 20).split())
+
+    monkeypatch.setattr(factory, "preset_context_window", lambda config, preset: 1_000_000)
+    assert signals._catalog_budget() == 150_000
+    assert f"- procedure-number-007-for-some-system: {whole}" in signals._catalog_text(
+        tmp_path).splitlines()
+
+    monkeypatch.setattr(factory, "preset_context_window", lambda config, preset: 32_000)
+    assert signals._catalog_budget() == signals._CATALOG_CHARS
+    assert len(signals._catalog_text(tmp_path)) <= signals._CATALOG_CHARS
+
+
+def test_the_skills_nearest_to_the_turns_are_shown_whole_whatever_the_catalogs_size(
+        tmp_path, monkeypatch):
+    """On a model too small for the whole catalog the list shrinks to names,
+    and the skill that covers the conversation would be unreadable. The pass
+    is also shown the few skills a search finds nearest to the turns, each
+    with its whole description."""
+    import durin.agent.skill_signals as signals
+
+    _described_skills(tmp_path, 300)
+    covering = tmp_path / "skills" / "open-question-answering" / "SKILL.md"
+    covering.parent.mkdir(parents=True)
+    description = ("Answer support tickets that are product or specification questions "
+                   "rather than incidents, grounded in the documentation and the code.")
+    covering.write_text(f"---\nname: open-question-answering\ndescription: {description}\n"
+                        "---\n# Answering\n", encoding="utf-8")
+    monkeypatch.setattr(signals, "_catalog_budget", lambda: signals._CATALOG_CHARS)
+    prompts = []
+
+    def _capture(prompt, **kw):
+        prompts.append(prompt)
+        return "[]"
+
+    discover_skill_signals(
+        tmp_path, "USER: this ticket is a product specification question, answer it from "
+                  "the documentation\nASSISTANT: answered from the documentation",
+        llm_invoke=_capture)
+    closest = prompts[0].split(
+        "SKILLS CLOSEST TO THIS CONVERSATION (name: whole description):")[1].split(
+        "EXISTING SKILLS (name: what it covers):")[0]
+    assert f"- open-question-answering: {description}" in closest
+    catalog = prompts[0].split("EXISTING SKILLS (name: what it covers):")[1]
+    assert f"- open-question-answering: {description}" not in catalog, (
+        "this catalog is too large for whole descriptions; the search is what shows it")
 
 
 def test_a_small_catalog_keeps_its_descriptions(tmp_path):
