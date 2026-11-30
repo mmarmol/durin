@@ -5,6 +5,70 @@ notes as a [GitHub Release](https://github.com/mmarmol/durin/releases).
 Entries are curated at release time from the merged pull requests since the
 previous tag — highlights first, then changes grouped by area.
 
+## 0.15.1 — 2026-11-30
+
+### Highlights
+
+- **The nightly pass looks for a skill that already covers a procedure before
+  it writes a new one.** On an instance with about 150 skills, the pass that
+  detects uncovered procedures saw each skill as its name and some 26
+  characters of description, and the pass that writes skills saw names alone:
+  skills were written for procedures existing ones covered under another
+  name. Both now search every installed skill — name, description and body —
+  and are shown the nearest few with their whole descriptions. When one
+  covers the procedure, the pass closes the gap against that skill and logs
+  what the skill lacks as an improvement on it, instead of writing a
+  duplicate. (#760)
+- **Changing the memory model keeps the verdicts already given.** The nightly
+  pair review remembers which pairs of pages it judged, and it used to throw
+  that away when the model changed — on a large workspace, months of nightly
+  passes to judge everything again. A remembered verdict now stays valid
+  until one of the two pages or the judging criteria change; the model that
+  gave it is recorded beside it. (#760)
+- **A pair the judge decided no longer goes to a person because the
+  explanation was missing.** When the investigating judge used all its tool
+  rounds, its final answer was read once; an answer with the verdict and the
+  resolution but no reasoning failed, and the pair landed in Pending. Every
+  judge now asks again, saying what was missing, before it gives up. (#760)
+
+### Changes
+
+#### Skills
+
+- The catalog the gap-detection pass reads is sized to the memory model's
+  context window instead of a fixed 8,000 characters, so a model with room
+  reads every description whole. On a small model the list still shrinks to
+  fit, and the skills nearest to the conversation are shown in full either
+  way. (#760)
+- The skill-writing pass can search the installed skills itself
+  (`memory_search` with `kinds="skill"`), and has `skill_gap_covered` to close
+  a gap against the skill that covers it. A gap closed that way stays closed
+  when the procedure comes back. `memory.dream.skill_extract` reports these
+  as `gaps_covered`. (#760)
+
+#### Memory
+
+- The two pair judges and the skill security judge share one rule for an
+  answer that cannot be read: ask again with what was wrong, a bounded number
+  of times, and report each unreadable answer. The investigating judge reads
+  up to three answers. (#760)
+- The pair-review pass no longer writes one event for every pair it skips for
+  a standing reason — a remembered verdict, different types, kept apart by
+  you, or a page you own. Those were about nine in ten lines of each night's
+  stream, the same pairs every night. The pass's end event now counts every
+  skip by reason (`skipped`); a skip that is news about the run still writes
+  its own event. (#760)
+
+#### Models
+
+- The bundled model list now includes `glm-5.4` on the Z.ai coding plan,
+  from the weekly catalog refresh. (#752)
+
+#### Dependencies
+
+- croniter 7 is accepted, soupsieve moves to 4.0, markdownify moves to 0.14.1,
+  and the bundled MCP catalog is refreshed. (#746, #751, #757, #759)
+
 ## 0.15.0 — 2026-11-17
 
 ### Highlights
