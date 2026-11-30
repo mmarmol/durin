@@ -758,9 +758,13 @@ aliases, attributes, relations, body — deliberately excluding provenance,
 pair, and the relations the dream wrote while resolving another pair as
 related, recognized by their provenance: drawn from pages already judged,
 such an edge holds no evidence about the page's other pairs, yet before it
-was excluded each one reopened all of them) plus the judge identity (prompt-template hash + model). A cache hit
+was excluded each one reopened all of them) plus the judge identity (the prompt-template hash). A cache hit
 skips the pair with reason `cached_verdict`; a change to either page's
-content, the template, or the model re-judges. The template is the Tier 1
+content or to the template re-judges. A change of model does not: a verdict
+answers "these two pages, by these criteria", and re-judging every
+remembered pair on a model upgrade would cost a large workspace months of
+nightly passes, so the model that judged is recorded in the entry
+(`model`) and not compared. The template is the Tier 1
 judge's (`absorb_judge.md`), and its hash (`judge_template_fingerprint`)
 covers the rendered `{relation_guide}` placeholder too, not just the file on
 disk: the merge-versus-relate rule and the relation-type guide it injects

@@ -155,6 +155,18 @@ def _load_tombstones(workspace: Path) -> set[str]:
         return set()
 
 
+def _same_judge(entry: dict, judge_id: str) -> bool:
+    """Was this remembered verdict given under today's judging criteria?
+
+    A verdict answers one question — these two pages, by these criteria — and
+    the model asked is not part of it: moving to a newer model changes neither,
+    and re-judging every remembered pair on a model change costs a large
+    workspace months of nightly passes. So only the template hash is compared.
+    Entries written when the identity was ``<template hash>|<model>`` are read
+    by their hash alone."""
+    return str(entry.get("judge") or "").split("|", 1)[0] == judge_id
+
+
 def _pair_fingerprint(
     ref_a: str, page_a: "EntityPage", ref_b: str, page_b: "EntityPage",
 ) -> str:
@@ -601,8 +613,10 @@ def run_refine(
     stop_reason: str | None = None
     tombstones = _load_tombstones(workspace)
     verdict_cache = _load_verdict_cache(workspace)
-    # Judge identity: template + model. Either changing re-judges everything.
-    judge_id = f"{judge_template_fingerprint()}|{model or ''}"
+    # Judge identity: the criteria the verdict was given under. A template
+    # change re-judges everything; a model change does not (see
+    # ``_same_judge``) — the model that judged is recorded beside the verdict.
+    judge_id = judge_template_fingerprint()
     unsaved = 0
     last_save = _clock()
     concurrency = max(1, int(judge_concurrency))
@@ -630,7 +644,7 @@ def run_refine(
 
     def _remember(ref_a: str, ref_b: str, pair_fp: str, **fields) -> None:
         nonlocal unsaved
-        entry = {"fp": pair_fp, "judge": judge_id, "at": _now(), **fields}
+        entry = {"fp": pair_fp, "judge": judge_id, "model": model or "", "at": _now(), **fields}
         if judge_reasoning_effort is not None:
             # Informational only: not part of judge_id, so changing the setting
             # never invalidates a remembered verdict.
@@ -663,7 +677,7 @@ def run_refine(
         pair_fp = _pair_fingerprint(ref_a, page_a, ref_b, page_b)
         cached = verdict_cache.get(_pair_key(ref_a, ref_b))
         if (cached and cached.get("fp") == pair_fp
-                and cached.get("judge") == judge_id):
+                and _same_judge(cached, judge_id)):
             until = cached.get("until")
             if until is None:
                 _skip(ref_a, ref_b, "cached_verdict", standing=True)

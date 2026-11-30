@@ -509,12 +509,41 @@ def test_refine_rejudges_when_judged_content_changes(tmp_path):
     assert counter["n"] == 2, "a body change must invalidate the cached verdict"
 
 
-def test_refine_rejudges_on_model_change(tmp_path):
+def test_a_model_change_keeps_the_remembered_verdicts(tmp_path):
+    """A verdict answers a question — these two pages, by these criteria — and
+    moving the memory model to a newer one changes neither. Re-judging every
+    remembered pair on a model upgrade cost a large workspace months of
+    nightly passes, so the model that judged is recorded, not compared."""
+    import json
+
     _two_dupes(tmp_path)
     counter = {"n": 0}
     run_refine(tmp_path, llm_invoke=_judge_stub("different", 90, counter), model="m1")
+    out = run_refine(tmp_path, llm_invoke=_judge_stub("different", 90, counter), model="m2")
+    assert counter["n"] == 1
+    assert [s["reason"] for s in out["skipped"]] == ["cached_verdict"]
+    cache = json.loads((tmp_path / "memory" / ".refine_verdicts.json").read_text(encoding="utf-8"))
+    assert {e["model"] for e in cache.values()} == {"m1"}, "who judged stays on record"
+
+
+def test_a_verdict_remembered_under_the_old_template_and_model_identity_still_holds(tmp_path):
+    """Entries written before the model left the identity carry
+    ``<template hash>|<model>``: they are the same verdicts and stay valid."""
+    import json
+
+    from durin.memory import absorb_judge
+
+    _two_dupes(tmp_path)
+    counter = {"n": 0}
+    run_refine(tmp_path, llm_invoke=_judge_stub("different", 90, counter), model="m1")
+    path = tmp_path / "memory" / ".refine_verdicts.json"
+    cache = json.loads(path.read_text(encoding="utf-8"))
+    for entry in cache.values():
+        entry["judge"] = f"{absorb_judge.judge_template_fingerprint()}|m1"
+        entry.pop("model", None)
+    path.write_text(json.dumps(cache), encoding="utf-8")
     run_refine(tmp_path, llm_invoke=_judge_stub("different", 90, counter), model="m2")
-    assert counter["n"] == 2
+    assert counter["n"] == 1
 
 
 def test_refine_metadata_accrual_keeps_cached_verdict(tmp_path):
@@ -562,9 +591,9 @@ def test_refine_always_on_flip_keeps_cached_verdict(tmp_path):
     assert counter["n"] == 1, "an always_on flip must not reopen a settled pair"
 
 
-def test_refine_judge_identity_is_the_cheap_judge_template_and_the_model(tmp_path, monkeypatch):
+def test_refine_judge_identity_is_the_cheap_judge_template(tmp_path, monkeypatch):
     """Settled verdicts are cached under the judge identity: the cheap judge's
-    template and the model. A new identity re-judges every cached pair — on a
+    template. A new identity re-judges every cached pair — on a
     large workspace thousands of paid calls, night after night — so the
     investigating Tier-2 judge's prompts and tools are not part of it:
     changing them keeps the cache, while a template change re-judges."""
@@ -576,8 +605,7 @@ def test_refine_judge_identity_is_the_cheap_judge_template_and_the_model(tmp_pat
     counter = {"n": 0}
     run_refine(tmp_path, llm_invoke=_judge_stub("different", 90, counter), model="m1")
     cache = json.loads((tmp_path / "memory" / ".refine_verdicts.json").read_text(encoding="utf-8"))
-    assert {e["judge"] for e in cache.values()} == {
-        f"{absorb_judge.judge_template_fingerprint()}|m1"}
+    assert {e["judge"] for e in cache.values()} == {absorb_judge.judge_template_fingerprint()}
 
     monkeypatch.setattr(tier2_judge, "_GUIDE", "another guide\n")
     monkeypatch.setattr(tier2_judge, "_TASK", "another task {a} {b} {extra}")
