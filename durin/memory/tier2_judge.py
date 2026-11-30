@@ -216,31 +216,37 @@ async def _escalate_async(
             emit_parse_failure("tier2_judge", source=source, raw=result.final_content or "",
                                error=str(exc))
             opening = _UNREADABLE_OPENING.format(error=exc)
-    # One more call, no tools: the agent must answer from what it has read.
+    # No tools from here on: the agent must answer from what it has read. An
+    # answer that cannot be read is asked for once more, naming what it lacked
+    # — live, the answer after a spent budget came back as a complete verdict
+    # and resolution with no reasoning block, and with nobody asking again a
+    # decided pair went to a person. One such re-ask per pair, counting the
+    # one an unreadable investigation answer already used.
     from durin.agent.tools.registry import ToolRegistry
-    brief = _FINAL_BRIEF.format(
-        opening=opening, a=ref_a, b=ref_b, extra=extra,
-        notes=_investigation_notes(
-            list(getattr(result, "messages", None) or []),
-            str(getattr(result, "stop_reason", "") or ""),
-        ),
+    notes = _investigation_notes(
+        list(getattr(result, "messages", None) or []),
+        str(getattr(result, "stop_reason", "") or ""),
     )
-    final_spec = AgentRunSpec(
-        initial_messages=[{"role": "user", "content": brief}],
-        tools=ToolRegistry(),
-        model=model,
-        max_iterations=1,
-        max_tool_result_chars=8000,
-        fail_on_tool_error=False,
-        workspace=Path(workspace),
-    )
-    final = await AgentRunner(provider).run(final_spec)
-    try:
-        return _parse_response(final.final_content or "")
-    except JudgeError as exc:
-        emit_parse_failure("tier2_judge", source=source, raw=final.final_content or "",
-                           error=str(exc))
-        raise
+    while True:
+        final_spec = AgentRunSpec(
+            initial_messages=[{"role": "user", "content": _FINAL_BRIEF.format(
+                opening=opening, a=ref_a, b=ref_b, extra=extra, notes=notes)}],
+            tools=ToolRegistry(),
+            model=model,
+            max_iterations=1,
+            max_tool_result_chars=8000,
+            fail_on_tool_error=False,
+            workspace=Path(workspace),
+        )
+        final = await AgentRunner(provider).run(final_spec)
+        try:
+            return _parse_response(final.final_content or "")
+        except JudgeError as exc:
+            emit_parse_failure("tier2_judge", source=source, raw=final.final_content or "",
+                               error=str(exc))
+            if opening is not _BUDGET_SPENT_OPENING:
+                raise
+            opening = _UNREADABLE_OPENING.format(error=exc)
 
 
 def escalate_judge(

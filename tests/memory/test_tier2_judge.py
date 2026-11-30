@@ -155,8 +155,8 @@ def test_escalate_judge_raises_when_the_final_answer_still_lacks_the_envelope(
 
             class _R:
                 final_content = ("I think they are probably the same thing"
-                                 if len(runs) == 2 else _MAX_ITER_PLACEHOLDER)
-                stop_reason = "completed" if len(runs) == 2 else "max_iterations"
+                                 if len(runs) >= 2 else _MAX_ITER_PLACEHOLDER)
+                stop_reason = "completed" if len(runs) >= 2 else "max_iterations"
                 messages = _investigation_messages()
                 tool_events = []
             return _R()
@@ -166,7 +166,7 @@ def test_escalate_judge_raises_when_the_final_answer_still_lacks_the_envelope(
                         lambda: (object(), "fake-model"))
     with pytest.raises(JudgeError):
         tier2_judge.escalate_judge(tmp_path, "person:a", "person:b")
-    assert len(runs) == 2, "exactly one final-answer step, never a loop"
+    assert len(runs) == 3, "the final answer is asked for twice at most, never a loop"
 
 
 def test_an_unreadable_investigating_judge_reply_is_reported_to_telemetry(
@@ -430,3 +430,46 @@ def test_the_final_step_tells_the_judge_what_its_answer_lacked(tmp_path, monkeyp
     assert "could not be read" in brief
     assert "===REASONING===" in brief.split("could not be read", 1)[1].split("\n", 1)[0]
     assert "budget for this pair is spent" not in brief
+
+
+def test_a_final_answer_that_cannot_be_read_is_asked_for_once_more(tmp_path, monkeypatch):
+    """Live, an investigation that used every tool round went to the final
+    step, and the final answer came back as a complete envelope with no
+    REASONING block. Nothing asked again, so a decided pair went to a person.
+    The judge must ask once more, saying what the answer lacked."""
+    specs = []
+    answers = [
+        _MAX_ITER_PLACEHOLDER,
+        "===VERDICT===\ndifferent\n===CONFIDENCE===\n65\n===RESOLUTION===\n{}\n===END===",
+        _ENVELOPE,
+    ]
+
+    class _FakeRunner:
+        def __init__(self, provider): pass
+
+        async def run(self, spec):
+            specs.append(spec)
+
+            class _R:
+                final_content = answers[len(specs) - 1]
+                stop_reason = "max_iterations" if len(specs) == 1 else "completed"
+                messages = _investigation_messages() if len(specs) == 1 else []
+                tool_events = []
+            return _R()
+
+    monkeypatch.setattr(tier2_judge, "AgentRunner", _FakeRunner)
+    monkeypatch.setattr(tier2_judge, "_resolve_provider_model",
+                        lambda: (object(), "fake-model"))
+    j = tier2_judge.escalate_judge(tmp_path, "artifact:auth-page", "artifact:auth-spa")
+
+    assert j.verdict == "same" and j.confidence == 84
+    assert len(specs) == 3
+    first_final = specs[1].initial_messages[0]["content"]
+    assert "budget for this pair is spent" in first_final
+    again = specs[2]
+    assert again.tools._tools == {} and again.max_iterations == 1
+    brief = again.initial_messages[0]["content"]
+    assert "could not be read (missing ===REASONING===" in brief
+    assert "budget for this pair is spent" not in brief
+    # Asked again from the same evidence, not from nothing.
+    assert "login page served by the auth SPA" in brief
