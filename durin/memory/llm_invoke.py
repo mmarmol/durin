@@ -25,6 +25,7 @@ __all__ = [
     "emit_parse_failure",
     "judge_llm_invoke",
     "judge_llm_invoke_astream",
+    "parse_failure_reporter",
 ]
 
 
@@ -60,6 +61,15 @@ def emit_parse_failure(stage: str, *, source: str | None = None, raw: str = "",
         emit_tool_event("memory.dream.parse_failure", data)
     except Exception:  # pragma: no cover — never break the dream
         pass
+
+
+def parse_failure_reporter(stage: str, source: str | None = None):
+    """The ``on_unreadable`` callback for :mod:`durin.utils.reask`: each answer
+    the reader refuses becomes one parse-failure event for ``stage``."""
+    def report(raw: str, finish_reason: str | None, error: Exception, attempt: int) -> None:
+        emit_parse_failure(stage, source=source, raw=raw, finish_reason=finish_reason,
+                           error=str(error))
+    return report
 
 
 @dataclass

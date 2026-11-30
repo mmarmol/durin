@@ -623,8 +623,10 @@ threaded through; it is `None` when the vector index is unavailable.
    or answers without the envelope, the judge spends **one more call with no
    tools** — a brief carrying the agent's own investigation notes (the tool
    calls it made and what they returned) and the envelope contract — and reads
-   the verdict from that. Only if that answer still has no envelope does the
-   escalation fail. `escalate_floor=0` disables this path.
+   the verdict from that. A judge answer that cannot be read is asked for
+   again with what it lacked, the same rule the Tier 1 judge follows
+   (`durin/utils/reask.py`): three answers are read at most, each refused one
+   is reported as a parse failure, and only then does the escalation fail. `escalate_floor=0` disables this path.
 6. The pair is merged only when the deciding judge returns `verdict == "same"`
    **and** its confidence reaches the floor for its tier: `confidence_threshold`
    for the Tier 1 judge, `tier2_confidence_threshold` for the investigating

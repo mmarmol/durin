@@ -275,17 +275,25 @@ def judge_skill(skill_dir: Path, *, llm_invoke: LLMInvoke, model: str,
     if not content.strip():
         return JudgeOutcome()
     prompt, token = _build_prompt(name, content)
-    last: Exception | None = None
-    for attempt in range(max_retries + 1):
+    from durin.utils.reask import UnreadableError, ask_until_readable
+
+    total = max_retries + 1
+
+    def ask(error: Exception | None) -> tuple[str, None]:
         resp = llm_invoke(prompt, model=model)  # transient retries handled inside
         raw = getattr(resp, "text", None)
-        raw = raw if isinstance(raw, str) else str(resp)
-        try:
-            return _parse_outcome(raw, max_severity, end_token=token)
-        except JudgeError as exc:
-            last = exc
-            logger.warning("skill judge parse failed (%d/%d): %s", attempt + 1, max_retries + 1, exc)
-    raise JudgeError(f"skill judge parse failed after {max_retries + 1} attempts: {last}")
+        return (raw if isinstance(raw, str) else str(resp)), None
+
+    def warn(raw: str, finish: str | None, error: Exception, attempt: int) -> None:
+        logger.warning("skill judge parse failed (%d/%d): %s", attempt, total, error)
+
+    try:
+        return ask_until_readable(
+            ask, lambda raw: _parse_outcome(raw, max_severity, end_token=token),
+            unreadable=JudgeError, attempts=total, on_unreadable=warn)
+    except UnreadableError as exc:
+        raise JudgeError(
+            f"skill judge parse failed after {exc.attempts} attempts: {exc.error}") from None
 
 
 async def judge_skill_astream(skill_dir: Path, *, ainvoke_stream, model: str,
