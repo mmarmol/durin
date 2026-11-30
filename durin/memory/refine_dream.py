@@ -155,6 +155,18 @@ def _load_tombstones(workspace: Path) -> set[str]:
         return set()
 
 
+def _same_judge(entry: dict, judge_id: str) -> bool:
+    """Was this remembered verdict given under today's judging criteria?
+
+    A verdict answers one question — these two pages, by these criteria — and
+    the model asked is not part of it: moving to a newer model changes neither,
+    and re-judging every remembered pair on a model change costs a large
+    workspace months of nightly passes. So only the template hash is compared.
+    Entries written when the identity was ``<template hash>|<model>`` are read
+    by their hash alone."""
+    return str(entry.get("judge") or "").split("|", 1)[0] == judge_id
+
+
 def _pair_fingerprint(
     ref_a: str, page_a: "EntityPage", ref_b: str, page_b: "EntityPage",
 ) -> str:
@@ -601,16 +613,25 @@ def run_refine(
     stop_reason: str | None = None
     tombstones = _load_tombstones(workspace)
     verdict_cache = _load_verdict_cache(workspace)
-    # Judge identity: template + model. Either changing re-judges everything.
-    judge_id = f"{judge_template_fingerprint()}|{model or ''}"
+    # Judge identity: the criteria the verdict was given under. A template
+    # change re-judges everything; a model change does not (see
+    # ``_same_judge``) — the model that judged is recorded beside the verdict.
+    judge_id = judge_template_fingerprint()
     unsaved = 0
     last_save = _clock()
     concurrency = max(1, int(judge_concurrency))
     pool = ThreadPoolExecutor(max_workers=concurrency) if concurrency > 1 else None
 
-    def _skip(ref_a: str, ref_b: str, reason: str, detail: str | None = None) -> None:
+    def _skip(ref_a: str, ref_b: str, reason: str, detail: str | None = None,
+              *, standing: bool = False) -> None:
+        """Record a pair that is not judged. ``standing`` marks a skip that is
+        the pair's settled state — the same pair, the same reason, every run —
+        which is counted in the pass's end event instead of written as an event
+        of its own: live they were nine in ten lines of a nightly stream that
+        stops at a fixed number of events, with the run's own summary last."""
         skipped.append({"pair": [ref_a, ref_b], "reason": f"{reason}:{detail}" if detail else reason})
-        _emit("memory.absorb.skipped", canonical=ref_a, absorbed=ref_b, reason=reason)
+        if not standing:
+            _emit("memory.absorb.skipped", canonical=ref_a, absorbed=ref_b, reason=reason)
 
     def _flush(force: bool = False) -> None:
         nonlocal unsaved, last_save
@@ -623,7 +644,7 @@ def run_refine(
 
     def _remember(ref_a: str, ref_b: str, pair_fp: str, **fields) -> None:
         nonlocal unsaved
-        entry = {"fp": pair_fp, "judge": judge_id, "at": _now(), **fields}
+        entry = {"fp": pair_fp, "judge": judge_id, "model": model or "", "at": _now(), **fields}
         if judge_reasoning_effort is not None:
             # Informational only: not part of judge_id, so changing the setting
             # never invalidates a remembered verdict.
@@ -635,10 +656,10 @@ def run_refine(
         """The pre-judge filters, in candidate order; None = skipped."""
         ref_a, ref_b = cand.refs
         if ref_a.split(":", 1)[0] != ref_b.split(":", 1)[0]:
-            _skip(ref_a, ref_b, "cross_type")
+            _skip(ref_a, ref_b, "cross_type", standing=True)
             return None
         if _pair_key(ref_a, ref_b) in tombstones:
-            _skip(ref_a, ref_b, "tombstoned")
+            _skip(ref_a, ref_b, "tombstoned", standing=True)
             return None
         page_a = _load_page(workspace, ref_a)
         page_b = _load_page(workspace, ref_b)
@@ -646,7 +667,7 @@ def run_refine(
             _skip(ref_a, ref_b, "load_failed")
             return None
         if page_a.author == "user_authored" or page_b.author == "user_authored":
-            _skip(ref_a, ref_b, "user_managed")
+            _skip(ref_a, ref_b, "user_managed", standing=True)
             return None
         if run_started_at is not None and (
                 _created_this_run(page_a, run_started_at)
@@ -656,10 +677,10 @@ def run_refine(
         pair_fp = _pair_fingerprint(ref_a, page_a, ref_b, page_b)
         cached = verdict_cache.get(_pair_key(ref_a, ref_b))
         if (cached and cached.get("fp") == pair_fp
-                and cached.get("judge") == judge_id):
+                and _same_judge(cached, judge_id)):
             until = cached.get("until")
             if until is None:
-                _skip(ref_a, ref_b, "cached_verdict")
+                _skip(ref_a, ref_b, "cached_verdict", standing=True)
                 return None
             # An entry with an expiry is a verdict still worth re-examining;
             # honour it only while the cooldown is on and not yet elapsed —
@@ -673,7 +694,9 @@ def run_refine(
             except (TypeError, ValueError):
                 until = 0.0
             if recheck_cooldown_s > 0 and until > _now():
-                _skip(ref_a, ref_b, "cached_error" if cached.get("verdict") == "error" else "cached_verdict")
+                errored = cached.get("verdict") == "error"
+                _skip(ref_a, ref_b, "cached_error" if errored else "cached_verdict",
+                      standing=not errored)
                 return None
         return {"cand": cand, "a": ref_a, "b": ref_b,
                 "page_a": page_a, "page_b": page_b, "fp": pair_fp}

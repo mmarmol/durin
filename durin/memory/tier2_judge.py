@@ -200,47 +200,45 @@ async def _escalate_async(
         fail_on_tool_error=False,
         workspace=Path(workspace),
     )
-    from durin.memory.llm_invoke import emit_parse_failure
+    from durin.agent.tools.registry import ToolRegistry
+    from durin.memory.llm_invoke import parse_failure_reporter
+    from durin.utils.reask import UnreadableError, aask_until_readable
+
+    result = await AgentRunner(provider).run(spec)
+    stop_reason = str(getattr(result, "stop_reason", "") or "")
+    notes = _investigation_notes(list(getattr(result, "messages", None) or []), stop_reason)
+    # Running out of tool iterations leaves the runner's own stop text, not an
+    # answer: nothing to read, so the first answer read is the final step's.
+    investigated: list[str] = [] if stop_reason == "max_iterations" else [result.final_content or ""]
+
+    async def ask(error: Exception | None) -> tuple[str, None]:
+        if investigated:
+            return investigated.pop(), None
+        # No tools from here on: the agent answers from what it has read. The
+        # brief opens with why it is being asked — the budget ran out, or its
+        # last answer could not be read and what that answer lacked.
+        opening = (_BUDGET_SPENT_OPENING if error is None
+                   else _UNREADABLE_OPENING.format(error=error))
+        final = await AgentRunner(provider).run(AgentRunSpec(
+            initial_messages=[{"role": "user", "content": _FINAL_BRIEF.format(
+                opening=opening, a=ref_a, b=ref_b, extra=extra, notes=notes)}],
+            tools=ToolRegistry(),
+            model=model,
+            max_iterations=1,
+            max_tool_result_chars=8000,
+            fail_on_tool_error=False,
+            workspace=Path(workspace),
+        ))
+        return final.final_content or "", None
 
     # A failed answer sends the pair to a person, so every reply that could
     # not be read is reported with its raw head, as the first judge does.
-    source = f"{ref_a}|{ref_b}"
-    result = await AgentRunner(provider).run(spec)
-    opening = _BUDGET_SPENT_OPENING
     try:
-        return _parse_response(result.final_content or "")
-    except JudgeError as exc:
-        # Running out of tool iterations leaves the runner's own text, not
-        # an answer: the final step below is how that case is handled.
-        if str(getattr(result, "stop_reason", "") or "") != "max_iterations":
-            emit_parse_failure("tier2_judge", source=source, raw=result.final_content or "",
-                               error=str(exc))
-            opening = _UNREADABLE_OPENING.format(error=exc)
-    # One more call, no tools: the agent must answer from what it has read.
-    from durin.agent.tools.registry import ToolRegistry
-    brief = _FINAL_BRIEF.format(
-        opening=opening, a=ref_a, b=ref_b, extra=extra,
-        notes=_investigation_notes(
-            list(getattr(result, "messages", None) or []),
-            str(getattr(result, "stop_reason", "") or ""),
-        ),
-    )
-    final_spec = AgentRunSpec(
-        initial_messages=[{"role": "user", "content": brief}],
-        tools=ToolRegistry(),
-        model=model,
-        max_iterations=1,
-        max_tool_result_chars=8000,
-        fail_on_tool_error=False,
-        workspace=Path(workspace),
-    )
-    final = await AgentRunner(provider).run(final_spec)
-    try:
-        return _parse_response(final.final_content or "")
-    except JudgeError as exc:
-        emit_parse_failure("tier2_judge", source=source, raw=final.final_content or "",
-                           error=str(exc))
-        raise
+        return await aask_until_readable(
+            ask, _parse_response, unreadable=JudgeError,
+            on_unreadable=parse_failure_reporter("tier2_judge", f"{ref_a}|{ref_b}"))
+    except UnreadableError as exc:
+        raise exc.error from None
 
 
 def escalate_judge(

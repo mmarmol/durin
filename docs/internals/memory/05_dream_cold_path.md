@@ -518,9 +518,13 @@ acquiring a published skill (search a registry, pull a safe allowlisted seed)
 over authoring from scratch, then calls `skill_write`. Its prompt lists the
 retired skills with their replacements, and its `skill_write` door refuses a
 retired name (`../skills/02_lifecycle_and_curation.md`). It does nothing on a
-one-off. It cannot edit a local skill; duplicates are stopped before they reach
-it — the signal pass sees the catalog, a gap named after an existing skill is
-logged as an improvement on that skill, and curation makes that change. It
+one-off. It cannot edit a local skill. A duplicate is stopped at three points:
+the signal pass sees the catalog and the skills nearest to the turns; a gap
+named after an existing skill is logged as an improvement on that skill; and
+before authoring, the pass is shown the installed skills nearest to each gap
+with their whole descriptions and closes a covered gap with
+`skill_gap_covered`, which logs what the covering skill lacks as an
+improvement on it. Curation makes those changes. It
 is a sync wrapper over the async runner so the cron can call it in a thread.
 
 The gaps stay open until they close, so on a quiet night the pass would send
@@ -623,8 +627,10 @@ threaded through; it is `None` when the vector index is unavailable.
    or answers without the envelope, the judge spends **one more call with no
    tools** — a brief carrying the agent's own investigation notes (the tool
    calls it made and what they returned) and the envelope contract — and reads
-   the verdict from that. Only if that answer still has no envelope does the
-   escalation fail. `escalate_floor=0` disables this path.
+   the verdict from that. A judge answer that cannot be read is asked for
+   again with what it lacked, the same rule the Tier 1 judge follows
+   (`durin/utils/reask.py`): three answers are read at most, each refused one
+   is reported as a parse failure, and only then does the escalation fail. `escalate_floor=0` disables this path.
 6. The pair is merged only when the deciding judge returns `verdict == "same"`
    **and** its confidence reaches the floor for its tier: `confidence_threshold`
    for the Tier 1 judge, `tier2_confidence_threshold` for the investigating
@@ -756,9 +762,13 @@ aliases, attributes, relations, body — deliberately excluding provenance,
 pair, and the relations the dream wrote while resolving another pair as
 related, recognized by their provenance: drawn from pages already judged,
 such an edge holds no evidence about the page's other pairs, yet before it
-was excluded each one reopened all of them) plus the judge identity (prompt-template hash + model). A cache hit
+was excluded each one reopened all of them) plus the judge identity (the prompt-template hash). A cache hit
 skips the pair with reason `cached_verdict`; a change to either page's
-content, the template, or the model re-judges. The template is the Tier 1
+content or to the template re-judges. A change of model does not: a verdict
+answers "these two pages, by these criteria", and re-judging every
+remembered pair on a model upgrade would cost a large workspace months of
+nightly passes, so the model that judged is recorded in the entry
+(`model`) and not compared. The template is the Tier 1
 judge's (`absorb_judge.md`), and its hash (`judge_template_fingerprint`)
 covers the rendered `{relation_guide}` placeholder too, not just the file on
 disk: the merge-versus-relate rule and the relation-type guide it injects

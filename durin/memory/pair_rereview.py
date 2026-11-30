@@ -104,7 +104,7 @@ def run_rereview(
     rows: list[dict] = []
     counts: dict[str, int] = {}
     stopped: str | None = None
-    judge_id = f"{judge_template_fingerprint()}|{model or ''}"
+    judge_id = judge_template_fingerprint()
 
     queue: list[tuple[str, str, str]] = []
     if pending:
@@ -133,6 +133,7 @@ def run_rereview(
             return
         cache = _load_verdict_cache(workspace)
         cache[_pair_key(a, b)] = {"fp": _pair_fingerprint(a, pa, b, pb), "judge": judge_id,
+                                  "model": model or "",
                                   "at": _now(), "verdict": verdict, "confidence": confidence}
         _save_verdict_cache(workspace, cache)
 

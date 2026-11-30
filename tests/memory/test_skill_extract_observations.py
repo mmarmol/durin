@@ -151,7 +151,8 @@ def test_a_gap_seen_again_under_other_words_is_ready(tmp_path):
 
     user = _skill_extract_messages(tmp_path)[-1]["content"]
 
-    assert user.count("new:release-runbook") == 1
+    logged = user.split("=== EXISTING SKILLS CLOSEST TO EACH GAP ===")[0]
+    assert logged.count("new:release-runbook") == 1
     assert "seen on 2 occasion(s)" in user
     assert "built and installed by hand once more" in user
 

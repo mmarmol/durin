@@ -1018,6 +1018,7 @@ class MemoryDreamEndEvent(TypedDict):
     kind: str
     judged: NotRequired[int]  # refine: pairs the judge answered this run
     stop_reason: NotRequired[str | None]  # refine: "max_seconds" | "judge_unavailable" when yielded
+    skipped: NotRequired[dict[str, int]]  # refine: pairs not judged this run, counted by reason
     judge_reasoning_effort: NotRequired[str]  # refine: the first judge's thinking effort, present only when auto_absorb.judge_reasoning_effort is set
     duration_ms: int
     entities_consolidated: NotRequired[int]
@@ -1110,6 +1111,14 @@ class MemoryAbsorbJudgeUnavailableEvent(TypedDict):
 
 class MemoryAbsorbSkippedEvent(TypedDict):
     """Auto-absorb considered a candidate but did not merge.
+
+    Written for a skip that is news about this run: ``load_failed``,
+    ``quarantine``, ``judge_error``, ``cached_error``, ``merge_failed`` and a
+    pair tombstoned while the run was going. A skip that is the pair's settled
+    state — ``cross_type``, ``tombstoned``, ``user_managed``,
+    ``cached_verdict`` — repeats for the same pair every run, so it writes no
+    event: the refine ``memory.dream.end`` counts every skip by reason in
+    ``skipped``.
 
     Reasons:
 
@@ -1629,6 +1638,8 @@ class MemoryDreamSkillExtractEvent(TypedDict):
     gaps_waiting: NotRequired[int]
     # Gaps closed because the pass was handed them repeatedly and authored none.
     gaps_given_up: NotRequired[int]
+    # Gaps closed because the pass found an installed skill already covers them.
+    gaps_covered: NotRequired[int]
     duration_ms: NotRequired[int]
     stop_reason: NotRequired[str]
     skipped: NotRequired[str]  # "no_gaps" | "unchanged"

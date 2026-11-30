@@ -131,6 +131,21 @@ the bar, and the pass then makes no model call (`skipped: "no_gaps"`). A person
 who wants a skill for something done once asks for it in the conversation;
 that path does not go through this pass.
 
+**An existing skill comes before a new one.** A catalog does not fit a prompt
+once it grows, so the pass is not asked to read it: for each gap,
+`_gap_closest_skills` searches every installed skill with the gap's own text
+(`closest_skills`, `durin/agent/skill_lookup.py`) and puts the nearest few in
+the request with their whole descriptions. The search ranks name, description
+and body from the `SKILL.md` files themselves, so it needs no index and sees a
+skill written a moment ago; with a vector index it asks the `memory_search`
+pipeline first. The sub-agent can search further itself (`memory_search`,
+`kinds="skill"`) and read a candidate. When a skill covers the gap — under
+another name, or as part of a broader skill — it calls `skill_gap_covered`
+instead of authoring: the gap closes at once as one `DECLINED` record carrying
+`covered_by`, and whatever the gap's sessions showed that the skill lacks is
+logged as an `improvement` on that skill for curation to apply. The event
+counts these as `gaps_covered`.
+
 **A gap the pass keeps turning down is closed.** The sub-agent leaves a gap
 unauthored when a skill or a workflow already covers the procedure, and the
 gap would be handed to it again on every new sighting. After a run that
@@ -339,10 +354,14 @@ The prompt distinguishes two kinds of signal, both required to **generalize**
   a one-line description) and the gaps already flagged — the open ones and
   the ones that were turned down, one line per working name, most recently
   seen first — so a procedure that comes back is logged under the name it
-  already has: an open gap counts as seen again, a closed one stays closed. The catalog has a size budget and
-  never drops a name — a skill the pass cannot see would read as a gap — so in
-  a large catalog it is the descriptions that shrink, all alike, down to names
-  alone. A procedure a skill
+  already has: an open gap counts as seen again, a closed one stays closed. The catalog's size budget is a
+  share of the memory model's context window (`_catalog_budget`), never under
+  a fixed floor, so a model with room reads every description whole. It
+  never drops a name — a skill the pass cannot see would read as a gap — so
+  where the catalog outgrows the budget it is the descriptions that shrink,
+  all alike, down to names alone. For that case, and for any catalog, the
+  prompt also carries the few skills nearest to the turns
+  (`closest_skills`), each with its whole description. A procedure a skill
   already covers, even in part, is a `correction` on that skill — whether or
   not the session loaded it; the record does not say which — and a
   procedure an open gap names reuses that gap's name.
@@ -812,6 +831,8 @@ decisions about external content are never made silently.
 | `run_skill_extract_pass` / `_skill_extract_async` | `durin/memory/dream_passes.py` | Agentic dream pass: author or acquire skills for the logged gaps over the bar, via a sub-agent. |
 | `_skill_extract_messages` | `durin/memory/dream_passes.py` | Assembles the sub-agent's input (the gaps over the bar and their evidence); returns `None` when no gap is over it. |
 | `open_gaps` | `durin/agent/skill_observations.py` | The open gaps, one per working name, with sessions, days and `occasions`; newest first. |
+| `closest_skills` | `durin/agent/skill_lookup.py` | The installed skills nearest to a text, with whole descriptions: BM25 over each `SKILL.md`'s name, description and body, after the search pipeline when a vector index is given. |
+| `close_gap_as_covered` / `SkillGapCoveredTool` | `durin/agent/skill_observations.py`, `durin/agent/tools/skill_gap_covered.py` | Close a gap against the installed skill that covers it (`covered_by`) and log what that skill lacks as an improvement on it. Dream-only tool. |
 | `note_gap_handovers` / `closed_gaps` | `durin/agent/skill_observations.py` | Count a handover for each gap the extractor left unauthored and close it at `GAP_HANDOVERS`; list the closed gaps. |
 | `_recent_sessions_text` | `durin/memory/dream_passes.py` | Head+tail windowing of recent session transcripts for the extract prompt. |
 | `_resolve_gap_observations` | `durin/memory/dream_passes.py` | Closes `new:*` gaps by exact or `name_key` match; declines a gap for a retired name. |

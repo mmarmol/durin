@@ -24,10 +24,11 @@ Design notes:
 - **Markdown markers**: a ``===MARKER===`` envelope format
   (``===VERDICT===`` / ``===CONFIDENCE===`` / ``===REASONING===`` /
   ``===END===``). Keeps the parser surface consistent.
-- **Retry on parse failure**: up to ``max_retries`` (default 2)
-  attempts. Each retry appends what could not be parsed and the exact
-  envelope to use, since most parse failures are format drift the model
-  corrects when told (e.g. it wrapped the output in extra prose).
+- **Retry on parse failure**: up to ``max_retries`` (default 2) more
+  answers, through the ask-read-ask-again rule every judge shares
+  (``durin.utils.reask``). Each retry appends what could not be parsed and
+  the exact envelope to use, since most parse failures are format drift the
+  model corrects when told (e.g. it wrapped the output in extra prose).
 - **Always succeeds OR raises**: the function returns a populated
   :class:`JudgeResult` or raises :class:`JudgeError`. Callers should
   catch and treat a failure as "skip this candidate".
@@ -233,72 +234,66 @@ def judge_pair(
         absorbed_mtime=absorbed_mtime,
     )
 
-    # A5: tolerate both new LLMResponse-returning and legacy str-
-    # returning llm_invoke shapes. The judge consumes the text; token
-    # usage propagation for auto-absorb is intentionally NOT plumbed
-    # into `memory.dream.end` (the absorb judge runs AFTER the dream
-    # pass and emits its own `memory.absorb.judged` event).
+    # Both ``LLMResponse``-returning and legacy str-returning ``llm_invoke``
+    # shapes are accepted. The judge consumes the text; token usage is not
+    # carried into ``memory.dream.end`` (the absorb judge runs after the dream
+    # pass and emits its own ``memory.absorb.judged`` event).
     from durin.memory.llm_invoke import LLMResponse as _LLMResponse
+    from durin.memory.llm_invoke import parse_failure_reporter
+    from durin.utils.reask import UnreadableError, ask_until_readable
 
-    last_error: Exception | None = None
-    kind = "parse"
-    attempt_prompt = prompt
-    attempts = 0
-    for attempt in range(max_retries + 1):
-        attempts = attempt + 1
+    total = max_retries + 1
+    calls = 0
+
+    def ask(error: Exception | None) -> tuple[str, str | None]:
+        nonlocal calls
+        calls += 1
+        # Tell the model what could not be parsed instead of re-sending the
+        # same prompt blind: most parse failures are format drift (prose
+        # around the envelope, a float confidence, a missing closing marker),
+        # which the model corrects when told. Appended at call time, so the
+        # template fingerprint — the judge identity the verdict cache keys
+        # on — is unchanged.
+        attempt_prompt = prompt if error is None else prompt + _RETRY_FEEDBACK.format(error=error)
         try:
             response = llm_invoke(attempt_prompt, model=model)
         except Exception as exc:  # noqa: BLE001
             # The provider already applied its own retry policy; repeating
             # the call here would only multiply a dead key or an outage.
-            last_error, kind = exc, "provider"
-            logger.warning(
-                "absorb_judge LLM call failed (attempt %d/%d): %s",
-                attempts, max_retries + 1, exc,
-            )
-            break
-        if getattr(response, "finish_reason", "stop") == "error":
+            logger.warning("absorb_judge LLM call failed (attempt %d/%d): %s", calls, total, exc)
+            raise JudgeError(
+                f"absorb_judge failed after {calls} attempt(s): {exc}", kind="provider",
+            ) from exc
+        text = response.text if isinstance(response, _LLMResponse) else str(response)
+        finish = getattr(response, "finish_reason", None)
+        if finish == "error":
             # The provider reports failure as a response whose text is its
             # error message; parsing it would look like format drift.
-            text = response.text if isinstance(response, _LLMResponse) else str(response)
-            last_error, kind = JudgeError(f"provider error: {text[:200]}", kind="provider"), "provider"
-            logger.warning(
-                "absorb_judge provider error (attempt %d/%d): %s",
-                attempts, max_retries + 1, text[:200],
+            logger.warning("absorb_judge provider error (attempt %d/%d): %s", calls, total, text[:200])
+            raise JudgeError(
+                f"absorb_judge failed after {calls} attempt(s): provider error: {text[:200]}",
+                kind="provider",
             )
-            break
-        raw = response.text if isinstance(response, _LLMResponse) else str(response)
-        try:
-            return _parse_response(raw)
-        except JudgeError as exc:
-            last_error = exc
-            logger.warning(
-                "absorb_judge parse failed (attempt %d/%d): %s",
-                attempts, max_retries + 1, exc,
-            )
-            # The same event the other dream passes emit on format drift, so
-            # a night of failing envelopes shows up in telemetry, not only in
-            # a log file nobody reads.
-            from durin.memory.llm_invoke import emit_parse_failure
-            emit_parse_failure(
-                "absorb_judge",
-                source=(f"{canonical_ref or f'{canonical.type}:{canonical.name}'}|"
-                        f"{absorbed_ref or f'{absorbed.type}:{absorbed.name}'}"),
-                raw=raw,
-                finish_reason=getattr(response, "finish_reason", None),
-                error=str(exc),
-            )
-            # Tell the model what could not be parsed instead of re-sending
-            # the same prompt blind: most parse failures are format drift
-            # (prose around the envelope, a float confidence, a missing
-            # closing marker), which the model corrects when told. Appended
-            # at call time, so the template fingerprint — the judge
-            # identity the verdict cache keys on — is unchanged.
-            attempt_prompt = prompt + _RETRY_FEEDBACK.format(error=exc)
+        return text, finish
 
-    raise JudgeError(
-        f"absorb_judge failed after {attempts} attempt(s): {last_error}", kind=kind,
-    )
+    source = (f"{canonical_ref or f'{canonical.type}:{canonical.name}'}|"
+              f"{absorbed_ref or f'{absorbed.type}:{absorbed.name}'}")
+    report = parse_failure_reporter("absorb_judge", source)
+
+    def refused(raw: str, finish: str | None, error: Exception, attempt: int) -> None:
+        logger.warning("absorb_judge parse failed (attempt %d/%d): %s", attempt, total, error)
+        # The same event the other dream passes emit on format drift, so a
+        # night of failing envelopes shows up in telemetry, not only in a log
+        # file nobody reads.
+        report(raw, finish, error, attempt)
+
+    try:
+        return ask_until_readable(
+            ask, _parse_response, unreadable=JudgeError, attempts=total, on_unreadable=refused)
+    except UnreadableError as exc:
+        raise JudgeError(
+            f"absorb_judge failed after {exc.attempts} attempt(s): {exc.error}", kind="parse",
+        ) from None
 
 
 # ---------------------------------------------------------------------------
