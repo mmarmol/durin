@@ -331,12 +331,20 @@ def run_refine_pass(
                      auto_rename=auto_rename,
                      judge_reasoning_effort=judge_reasoning_effort)
     out["duration_ms"] = int((time.perf_counter() - t0) * 1000)
+    # Every pair the pass did not judge, by reason. The settled ones (a
+    # remembered verdict, different types, kept apart, user-owned) are only
+    # counted here; the rest also wrote an event of their own.
+    skipped_by_reason: dict[str, int] = {}
+    for item in out.get("skipped", []):
+        reason = str(item.get("reason", "")).split(":", 1)[0]
+        skipped_by_reason[reason] = skipped_by_reason.get(reason, 0) + 1
     _emit("memory.dream.end", kind="refine",
           merged=len(out.get("merged", [])), kept=len(out.get("kept_separate", [])),
           resolved=len(out.get("resolved", [])),
           candidates=out.get("candidates", 0),
           judged=out.get("judged", 0), yielded=bool(out.get("yielded")),
           stop_reason=out.get("stop_reason"),
+          skipped=skipped_by_reason,
           duration_ms=out["duration_ms"],
           **({"judge_reasoning_effort": judge_reasoning_effort}
              if judge_reasoning_effort is not None else {}))

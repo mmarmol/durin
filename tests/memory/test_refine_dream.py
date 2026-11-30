@@ -680,3 +680,36 @@ def test_refine_a_relation_from_elsewhere_reopens_the_pair(tmp_path):
                              author="agent", source_ref="sessions/s.md", at=NOW)])
     run_refine(tmp_path, llm_invoke=_judge_stub("different", 90, counter))
     assert counter["n"] == 2
+
+
+def test_a_pair_skipped_the_same_way_every_night_writes_no_event_of_its_own(tmp_path, monkeypatch):
+    """Live, a nightly dream wrote one event per pair it did not judge — about
+    6,000 lines, nine in ten of the file, the same pairs every night — on a
+    stream that stops writing at 10,000 events, where the pass's own end and
+    the run summary come last. A pair whose skip is its standing state
+    (remembered verdict, different types, kept apart by the user, user-owned)
+    is counted, not announced."""
+    import durin.agent.tools._telemetry as tel
+    _two_dupes(tmp_path)
+    run_refine(tmp_path, llm_invoke=_judge_stub("different", 90))
+    events = []
+    monkeypatch.setattr(tel, "emit_tool_event", lambda name, data: events.append((name, data)))
+    out = run_refine(tmp_path, llm_invoke=_judge_stub("different", 90))
+    assert [s["reason"] for s in out["skipped"]] == ["cached_verdict"]
+    assert [d for n, d in events if n == "memory.absorb.skipped"] == []
+
+
+def test_the_pair_review_end_event_counts_the_skipped_pairs_by_reason(tmp_path, monkeypatch):
+    import durin.agent.tools._telemetry as tel
+    from durin.memory import dream_passes
+    events = []
+    monkeypatch.setattr(tel, "emit_tool_event", lambda name, data: events.append((name, data)))
+    monkeypatch.setattr(dream_passes, "run_refine", lambda workspace, **kw: {
+        "merged": [], "kept_separate": [], "resolved": [], "candidates": 5, "judged": 0,
+        "skipped": [{"pair": ["a:x", "a:y"], "reason": "cached_verdict"},
+                    {"pair": ["a:x", "a:z"], "reason": "cached_verdict"},
+                    {"pair": ["a:x", "b:x"], "reason": "cross_type"},
+                    {"pair": ["a:p", "a:q"], "reason": "judge_error:missing ===VERDICT=== block"}]})
+    dream_passes.run_refine_pass(tmp_path, enabled=True)
+    end = [d for n, d in events if n == "memory.dream.end"]
+    assert end and end[0]["skipped"] == {"cached_verdict": 2, "cross_type": 1, "judge_error": 1}
