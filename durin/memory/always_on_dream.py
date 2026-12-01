@@ -3,17 +3,25 @@
 The agent authors feedback entities (stance / practice / feedback) as the user
 gives standing guidance. THIS dream pass curates which of them are injected into
 EVERY prompt (the pinned "Always-on guidance" block, ``principal.build_pinned_
-context``): the candidates are ranked, then fitted in rank order into a token
+context``): the candidates are ordered, then fitted in that order into a token
 budget (``memory.dream.always_on_token_budget``). The selected refs get
 ``always_on=true``; the rest ``always_on=false``. No entity is ever deleted —
 only the flag changes — so a pruned item returns automatically when the budget
 frees up or a contradiction is resolved.
 
-Ranking: when the caller supplies a model call, a judge orders the candidates
-and drops any that contradicts a higher one. Without one the order is
-user-written pages first, then the most recently updated. Setting or clearing
-the flag is a curation write that moves neither, so a run over unchanged pages
-selects the same set and flips nothing.
+Order: pages the user wrote by hand come first, then the pages already
+pinned, then everything else. Inside each group the caller's judge decides
+when one is supplied (it also drops any page that contradicts a higher one);
+without one the most recently updated page leads. A pinned page therefore
+keeps its place until it is removed, turns into a document stub, contradicts a
+higher page or outgrows the per-rule ceiling: a page the dream merely edited
+fills free budget, it never pushes a standing rule out. Setting or clearing
+the flag is a curation write that moves no part of that order, so a run over
+unchanged pages selects the same set and flips nothing.
+
+One rule may cost at most ``MAX_RULE_TOKENS``. The pin holds short standing
+rules; a longer page is a procedure or reference material, reached by search,
+and pinning it would spend the budget of several rules on one.
 
 A page seeded from an ingested document is not a candidate: the pin carries
 rules stated in conversation, not what a document says.
@@ -30,12 +38,19 @@ from durin.memory.entity_page import EntityPage
 from durin.memory.principal import _render_pinned_block, mark_always_on
 from durin.utils.helpers import estimate_text_tokens
 
-__all__ = ["run_always_on_pass", "FEEDBACK_TYPES"]
+__all__ = ["run_always_on_pass", "FEEDBACK_TYPES", "MAX_RULE_TOKENS"]
 
 # Entity types that are candidates for the always-on pin
 # (stance / practice feedback). Open vocabulary elsewhere, but the pin is
 # behavioural guidance only — never facts like company:/person:.
 FEEDBACK_TYPES = ("stance", "practice", "feedback")
+
+# Ceiling for one pinned rule, in rendered tokens: a third of the default
+# budget. A page above it is never pinned, whatever the budget. Rules run from
+# a few dozen tokens to a few hundred; a page several times that is a
+# procedure or reference page, and one of them would take the room of many
+# rules in every prompt.
+MAX_RULE_TOKENS = 500
 
 LLMInvoke = Callable[..., Any]
 
@@ -134,9 +149,11 @@ def run_always_on_pass(
     llm_invoke: LLMInvoke | None = None,
     model: str | None = None,
 ) -> dict:
-    """Distill the always-on pin: rank the candidates (``_rank``), fit the
-    token budget, mark the survivors ``always_on`` and unmark every other page
-    of ``types``. Returns counts + telemetry; ``changed`` is the number of
+    """Distill the always-on pin: order the candidates (hand-written pages,
+    then the pages already pinned, then the rest, each group in ``_rank``
+    order), fit the token budget, mark the survivors ``always_on`` and unmark
+    every other page of ``types``. A candidate above ``MAX_RULE_TOKENS`` is
+    never selected. Returns counts + telemetry; ``changed`` is the number of
     flags the run set or cleared.
     """
     t0 = time.perf_counter()
@@ -161,24 +178,38 @@ def run_always_on_pass(
             candidates.append((ref, page, rendered, estimate_text_tokens(rendered)))
 
     if not candidates and not excluded:
-        return {"selected": 0, "pruned": 0, "dropped": 0, "tokens": 0, "changed": 0}
+        return {"selected": 0, "pruned": 0, "oversized": 0, "dropped": 0,
+                "tokens": 0, "changed": 0}
 
     ranked = _rank(candidates, llm_invoke, model)
     dropped = len(candidates) - len(ranked)  # contradictions the judge omitted
     by_ref = {c[0]: c for c in candidates}
 
+    # A standing rule keeps its place: a page a person wrote by hand leads,
+    # then whatever is already pinned, and only then the rest. Ranking alone
+    # would let any page the dream edited last night outrank every rule.
+    def _group(ref: str) -> int:
+        page = by_ref[ref][1]
+        if page.author == "user_authored":
+            return 0
+        return 1 if page.attributes.get("always_on") else 2
+
+    ordered = sorted((r for r in ranked if r in by_ref), key=_group)  # stable
+
     selected: list[str] = []
     used = 0
-    for ref in ranked:
-        c = by_ref.get(ref)
-        if c is None:
+    oversized = 0
+    for ref in ordered:
+        cost = by_ref[ref][3]
+        if cost > MAX_RULE_TOKENS:
+            oversized += 1
             continue
         # budget is a hard ceiling; 0 disables the pin (nothing fits). A later,
         # smaller item may still fit, so we skip (not break) on overflow.
-        if used + c[3] > token_budget:
+        if used + cost > token_budget:
             continue
         selected.append(ref)
-        used += c[3]
+        used += cost
     selected_set = set(selected)
 
     changed = 0
@@ -195,7 +226,8 @@ def run_always_on_pass(
 
     out = {
         "selected": len(selected),
-        "pruned": len(ranked) - len(selected),  # ranked but didn't fit the budget
+        "pruned": len(ranked) - len(selected),  # ranked but not pinned
+        "oversized": oversized,                 # of those, above the per-rule ceiling
         "dropped": dropped,                     # dropped by the contradiction judge
         "tokens": used,
         "changed": changed,
@@ -203,9 +235,10 @@ def run_always_on_pass(
     }
     _emit("memory.dream.always_on", **out)
     logger.info(
-        "always_on dream: {} pinned ({} tok / {} budget), {} pruned (budget), "
-        "{} dropped (contradiction), {} flags changed",
+        "always_on dream: {} pinned ({} tok / {} budget), {} pruned "
+        "({} over the per-rule ceiling), {} dropped (contradiction), "
+        "{} flags changed",
         out["selected"], out["tokens"], token_budget, out["pruned"],
-        out["dropped"], changed,
+        oversized, out["dropped"], changed,
     )
     return out

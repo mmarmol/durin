@@ -1785,14 +1785,16 @@ class MemoryDreamAlwaysOnEvent(TypedDict):
     """The always_on distillation pass curated the pinned guidance set.
 
     ``selected`` items are kept always_on (fit the token budget); ``pruned``
-    were ranked but didn't fit; ``dropped`` were removed by the contradiction
-    judge; ``tokens`` is the budget consumed by the selected set; ``changed``
+    were ranked but not pinned, ``oversized`` of them because one page costs
+    more than the per-rule ceiling; ``dropped`` were removed by the
+    contradiction judge; ``tokens`` is the budget consumed by the selected set; ``changed``
     is the number of pages whose flag the run set or cleared — zero when
     no page's content changed since the run before.
     """
 
     selected: int
     pruned: int
+    oversized: int
     dropped: int
     tokens: int
     changed: int

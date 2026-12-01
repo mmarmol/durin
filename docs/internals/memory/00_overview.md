@@ -291,10 +291,12 @@ session close) run only the extract pass, throttled by `ReactiveDreamGate`.
 
 5. **always_on** (`always_on_dream.run_always_on_pass`): gather stance, practice, and
    feedback entity pages (those seeded from an ingested document are not candidates),
-   rank them — user-written first, then most recently updated; a model judge that drops
-   contradictions only when the caller supplies a model call, which the nightly run does
-   not — fit the ranked list within `always_on_token_budget` tokens, and flip `always_on`
-   flags.
+   order them — user-written first, then the rules already pinned, then the rest, most
+   recently updated first inside each group; a model judge that drops contradictions
+   only when the caller supplies a model call, which the nightly run does not — skip any
+   page above the per-rule ceiling, fit the order within `always_on_token_budget` tokens,
+   and flip `always_on` flags. A pinned rule keeps its place: a page the dream edited
+   fills free budget and never pushes a standing rule out.
    Only the flag changes; no entities are ever deleted by this pass. The principal
    resolver injects always_on entities into the pinned context on every agent turn.
 
