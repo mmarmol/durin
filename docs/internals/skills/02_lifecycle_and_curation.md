@@ -242,7 +242,12 @@ again, one of its sessions moving on, a new skill, retirement, principle or work
 re-runs the pass. The fingerprint is replaced, with an atomic write, only when
 the sub-agent reached its answer (`stop_reason: "completed"`); a provider
 error, an exception, an empty reply or the iteration budget leaves the stored
-one in place, so the next night tries again. A productive run changes its own
+one in place, so the next night tries again. The iteration budget follows the
+work (`_skill_extract_turns`): a fixed number of turns per gap handed over,
+between a floor and a ceiling, because one gap takes several turns — search
+the installed skills, read the nearest, write or close, answer — and a run
+that ends on the budget settles nothing and turns no gap down. The run is
+given the memory model's context window, so a long one is trimmed to fit. A productive run changes its own
 input (a new skill, a closed gap), so the night after it runs once more.
 There is no separate skill-extract command: `durin memory dream` runs the same
 pass with the same check.
@@ -365,6 +370,24 @@ The prompt distinguishes two kinds of signal, both required to **generalize**
   already covers, even in part, is a `correction` on that skill — whether or
   not the session loaded it; the record does not say which — and a
   procedure an open gap names reuses that gap's name.
+
+**A recurrence under another name is still the same gap.** Occasions are
+counted per working name, and the signal prompt names a gap after the
+conversation in front of it, so the rule above is not enough by itself: the
+same procedure comes back under a second name and neither record ever counts
+as seen twice. For every proposed gap whose name is not already a flagged
+gap's, `match_flagged_gap` therefore asks one separate question
+(`_GAP_MATCH_PROMPT`): is this the same procedure as one of the flagged gaps —
+would one skill be the right home for both? The question carries the new gap
+and each flagged gap (open or turned down, the same list the signal prompt
+shows) with its issue and its improvement text, since the improvement is where
+the procedure is written. The answer must be the exact name of a flagged gap;
+then the signal is logged under that name and counts as one more occasion of
+it. `NONE`, any other text, or a failed call leaves the signal under the name
+it came with. The call is made before the store is touched, so it never holds
+the store's lock, and it is skipped when nothing is flagged or the pass reused
+a name by itself. `memory.dream.skill_signals` counts these as `gaps_matched`.
+Gaps logged in-session with `skill_observe` do not go through this step.
 
 Unlike entity discovery (which **head**-truncates, because identity facts tend
 to appear early), the skill-signal prompt **tail**-truncates the turns —

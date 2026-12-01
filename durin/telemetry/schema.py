@@ -1648,11 +1648,14 @@ class MemoryDreamSkillExtractEvent(TypedDict):
 class MemoryDreamSkillSignalsEvent(TypedDict):
     """The extract dream's skill-signal stage (stage 3) logged correction/gap
     observations from a session's turns in hindsight. ``proposed`` is what the
-    LLM returned; ``logged`` is what was written to the observation queue. Lets
-    dashboards measure skill-signal precision over time."""
+    LLM returned; ``logged`` is what was written to the observation queue;
+    ``gaps_matched`` is how many proposed gaps were recognised as a flagged
+    gap under another name and logged under that gap's name. Lets dashboards
+    measure skill-signal precision over time."""
 
     proposed: int
     logged: int
+    gaps_matched: NotRequired[int]
     skills: NotRequired[list[str]]
 
 

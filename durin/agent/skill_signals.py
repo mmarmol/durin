@@ -153,6 +153,97 @@ def _open_gaps_text(workspace: Path) -> str:
                      for gap in gaps[:_OPEN_GAPS_SHOWN]) or "(none)"
 
 
+_GAP_MATCH_PROMPT = """A NEW GAP was just flagged: a multi-step procedure no \
+installed skill covers. Below it are the gaps ALREADY FLAGGED. Decide whether \
+the new gap is the SAME PROCEDURE as one of them.
+
+It is the same procedure when ONE skill would be the right home for both: \
+they answer the same kind of question about the same feature or object, so \
+a person looking for help with either would open the same skill. One \
+occurrence may have needed other evidence, another branch or extra steps — \
+a skill holds those as variants. A different customer, ticket, date or \
+wording is still the same procedure.
+
+It is NOT the same procedure when the two only share a tool, a data source, \
+a channel or a broad product area: two different questions that both end in \
+a log search are two procedures.
+
+Answer with the exact name of the matching flagged gap, alone on one line, or \
+NONE when no flagged gap is the same procedure.
+
+NEW GAP
+{new}
+
+GAPS ALREADY FLAGGED
+{flagged}
+"""
+
+# What one gap may take of the matching prompt: enough to carry the procedure
+# (the improvement text), not the whole incident narrative.
+_GAP_MATCH_FIELD_CHARS = 1200
+
+
+def _flagged_gaps(workspace: Path) -> list[dict]:
+    """The gaps a new one may be a recurrence of: the open ones and the ones
+    turned down, most recently seen first."""
+    from durin.agent.skill_observations import closed_gaps, open_gaps
+
+    gaps = sorted(open_gaps(workspace) + closed_gaps(workspace),
+                  key=lambda g: str(g.get("last_seen") or ""), reverse=True)
+    return gaps[:_OPEN_GAPS_SHOWN]
+
+
+def _gap_block(name: str, issue: str, improvement: str) -> str:
+    return (f"name: {name}\n"
+            f"what happened: {issue[:_GAP_MATCH_FIELD_CHARS]}\n"
+            f"procedure: {improvement[:_GAP_MATCH_FIELD_CHARS]}")
+
+
+def match_flagged_gap(workspace: Path, signal: dict, *,
+                      llm_invoke: LLMInvoke, model: str | None = None) -> str | None:
+    """The ref of the flagged gap that ``signal`` is a recurrence of, or None.
+
+    A gap is authored into a skill once it was seen on separate occasions, and
+    occasions are counted per working name. The pass that flags a gap is
+    asked to reuse the name of a flagged gap, but it writes a name that fits
+    the conversation in front of it, so the same procedure came back under a
+    second name and never counted as seen twice. Here the question is asked
+    on its own, with each flagged gap's whole text, and the answer is a name
+    from the list or nothing: anything else, and any failure, leaves the
+    signal under the name it came with.
+
+    No call is made when the signal already carries a flagged gap's name, or
+    when nothing is flagged.
+    """
+    from durin.agent.skill_retirements import name_key
+    from durin.memory.llm_invoke import LLMResponse
+
+    by_key = {name_key(str(g["skill"])[4:]): g for g in _flagged_gaps(workspace)}
+    if not by_key or name_key(str(signal["skill"])[4:]) in by_key:
+        return None
+    prompt = _GAP_MATCH_PROMPT.format(
+        new=_gap_block(str(signal["skill"])[4:], signal["issue"], signal["improvement"]),
+        flagged="\n\n".join(
+            _gap_block(str(g["skill"])[4:], str(g.get("issue") or ""),
+                       str(g.get("improvement") or ""))
+            for g in by_key.values()))
+    try:
+        resp = llm_invoke(prompt, model=model) if model else llm_invoke(prompt)
+    except Exception as exc:  # noqa: BLE001 — a missed match costs one occasion
+        logger.warning("gap matching failed; the gap keeps its own name: %s", exc)
+        return None
+    raw = resp.text if isinstance(resp, LLMResponse) else str(resp)
+    lines = [ln.strip().strip("`*\"' ").removeprefix("new:") for ln in raw.splitlines()]
+    answer = next((ln for ln in reversed(lines) if ln), "")
+    match = by_key.get(name_key(answer)) if _safe_gap_name(answer) else None
+    return str(match["skill"]) if match else None
+
+
+def _safe_gap_name(text: str) -> bool:
+    """Whether the answer can be a working name at all (NONE and prose are not)."""
+    return bool(text) and text.upper() != "NONE" and " " not in text
+
+
 def build_skill_signal_prompt(turns: str, skill_loads: list[dict], *,
                               catalog: str = "(none)", open_gaps: str = "(none)",
                               closest: str = "(none)") -> str:
@@ -248,6 +339,18 @@ def discover_skill_signals(
     raw = resp.text if isinstance(resp, LLMResponse) else str(resp)
     signals = parse_skill_signals(raw)
 
+    # A gap that is a flagged gap under another name takes that gap's name,
+    # so the sighting counts as one more occasion of it. Asked before the
+    # store is touched: the model call must not hold the store's lock.
+    matched = 0
+    for sig in signals:
+        if sig["kind"] != "gap":
+            continue
+        ref = match_flagged_gap(workspace, sig, llm_invoke=llm_invoke, model=model)
+        if ref:
+            sig["skill"] = ref
+            matched += 1
+
     logged: list[dict] = []
     for sig in signals:
         r = log_observation(
@@ -261,6 +364,7 @@ def discover_skill_signals(
         from durin.agent.tools._telemetry import emit_tool_event
         emit_tool_event("memory.dream.skill_signals", {
             "proposed": len(signals), "logged": len(logged),
+            "gaps_matched": matched,
             "skills": [s["skill"] for s in logged]})
     except Exception:  # pragma: no cover — telemetry must never break the dream
         pass
