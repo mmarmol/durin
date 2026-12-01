@@ -338,12 +338,15 @@ this only when `skills_touched > 0`, since the pass reports on every dream
 cycle and a zero-result or skipped pass is not feed-worthy noise.
 
 **`memory.dream.skill_signals`** (`MemoryDreamSkillSignalsEvent`) is emitted
-once per `discover_skill_signals` call with `{proposed, logged, skills}`:
+once per `discover_skill_signals` call with `{proposed, logged, gaps_matched,
+skills}`:
 `proposed` is how many well-formed signals the LLM's answer parsed into
 (malformed items are dropped before the count), `logged` is how many of those
 `log_observation` accepted — a new record, a dedup bump or a reopen (a
 difference between the two means `log_observation` refused a signal, for
-example an invalid skill reference). This is the aggregate
+example an invalid skill reference). `gaps_matched` is how many proposed gaps
+were recognised as a flagged gap under another name and logged under that
+gap's name; `skills` lists the names as logged. This is the aggregate
 counterpart to the per-observation `skill.observation_logged` events the same
 call produces — `skill.observation_logged` tells you *which* skill and
 whether it was a dedup bump; `memory.dream.skill_signals` tells you the

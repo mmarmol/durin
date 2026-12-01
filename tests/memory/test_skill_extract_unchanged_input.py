@@ -450,3 +450,18 @@ def test_a_failed_run_does_not_count_against_a_gap(ws):
         run_skill_extract_pass(ws, provider=provider, model="test-model")
 
     assert len(open_gaps(ws)) == 2
+
+
+def test_the_authoring_run_gets_turns_for_every_gap_it_is_handed():
+    """A run that ends on its turn limit instead of on its answer settles
+    nothing, so the allowance has to follow the work."""
+    from durin.memory.dream_passes import (
+        _SKILL_EXTRACT_MAX_TURNS,
+        _SKILL_EXTRACT_MIN_TURNS,
+        _skill_extract_turns,
+    )
+
+    assert _skill_extract_turns(1) == _SKILL_EXTRACT_MIN_TURNS
+    assert _skill_extract_turns(2) >= _SKILL_EXTRACT_MIN_TURNS
+    assert _skill_extract_turns(5) > _skill_extract_turns(2)
+    assert _skill_extract_turns(500) == _SKILL_EXTRACT_MAX_TURNS

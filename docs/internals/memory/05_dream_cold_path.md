@@ -291,7 +291,9 @@ skill-extract passes also do — and calls
    prompt keeps the last `12,000` characters of that text — a correction lands
    at the end of an interaction — and does not read the rest. Skill
    corrections and gaps found there are logged as observations for later skill
-   curation (out of scope here — see the skills internals docs). A session
+   curation (out of scope here — see the skills internals docs). A proposed
+   gap whose name no flagged gap carries costs one more short call, which asks
+   whether it is a flagged gap under another name. A session
    that stopped before its last piece runs this step on the run that reaches
    it.
 7. **Stage 4 (learnings sweep, when `learnings=True`).** `mine_learnings`

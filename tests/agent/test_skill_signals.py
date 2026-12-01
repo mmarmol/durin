@@ -325,3 +325,159 @@ def test_a_small_catalog_keeps_its_descriptions(tmp_path):
 
     assert "- release-runbook: Cut a release and publish its notes" in _catalog_text(
         tmp_path).splitlines()
+
+
+# --- a recurrence under another name counts as the same gap -------------------
+
+def _gap_signal(name, issue="reconciled the two ledgers by hand again",
+                improvement="export both ledgers, diff by invoice id, post the delta"):
+    return json.dumps([{"skill": f"new:{name}", "kind": "gap",
+                        "issue": issue, "improvement": improvement}])
+
+
+def _signal_then_match(signal_reply, match_reply, calls=None):
+    """The model behind the pass: the first prompt is the signal pass, a
+    later one is the question about a flagged gap."""
+    def inv(prompt, **kw):
+        if calls is not None:
+            calls.append(prompt)
+        return match_reply if "GAPS ALREADY FLAGGED\n" in prompt and "NEW GAP\n" in prompt \
+            else signal_reply
+    return inv
+
+
+def test_a_procedure_seen_again_under_another_name_counts_as_the_same_gap(tmp_path):
+    from durin.agent.skill_observations import open_gaps
+
+    log_observation(tmp_path, skill="new:ledger-reconciliation", kind="gap",
+                    issue="compared the billing and payment ledgers by hand",
+                    improvement="export both ledgers and diff by invoice id",
+                    session="chat_first")
+
+    logged = discover_skill_signals(
+        tmp_path, "USER: the ledgers disagree again", session="chat_second",
+        llm_invoke=_signal_then_match(_gap_signal("invoice-mismatch-audit"),
+                                      "ledger-reconciliation"))
+
+    assert [s["skill"] for s in logged] == ["new:ledger-reconciliation"]
+    gaps = open_gaps(tmp_path)
+    assert [g["skill"] for g in gaps] == ["new:ledger-reconciliation"]
+    assert gaps[0]["occasions"] == 2
+
+
+def test_the_question_carries_each_flagged_gaps_whole_procedure(tmp_path):
+    procedure = "export both ledgers, " + "then check the next batch, " * 20 + "post the delta"
+    log_observation(tmp_path, skill="new:ledger-reconciliation", kind="gap",
+                    issue="compared the ledgers by hand", improvement=procedure,
+                    session="chat_first")
+    calls = []
+
+    discover_skill_signals(
+        tmp_path, "USER: the ledgers disagree again", session="chat_second",
+        llm_invoke=_signal_then_match(_gap_signal("invoice-mismatch-audit"), "NONE", calls))
+
+    assert len(calls) == 2
+    assert procedure in calls[1]
+    assert "invoice-mismatch-audit" in calls[1]
+
+
+def test_a_different_procedure_stays_a_gap_of_its_own(tmp_path):
+    from durin.agent.skill_observations import open_gaps
+
+    log_observation(tmp_path, skill="new:ledger-reconciliation", kind="gap",
+                    issue="compared the ledgers by hand", improvement="diff by invoice id",
+                    session="chat_first")
+
+    discover_skill_signals(
+        tmp_path, "USER: rotate the signing key", session="chat_second",
+        llm_invoke=_signal_then_match(_gap_signal("signing-key-rotation"), "NONE"))
+
+    assert {g["skill"]: g["occasions"] for g in open_gaps(tmp_path)} == {
+        "new:ledger-reconciliation": 1, "new:signing-key-rotation": 1}
+
+
+def test_an_answer_that_names_no_flagged_gap_changes_nothing(tmp_path):
+    from durin.agent.skill_observations import open_gaps
+
+    log_observation(tmp_path, skill="new:ledger-reconciliation", kind="gap",
+                    issue="compared the ledgers by hand", improvement="diff by invoice id",
+                    session="chat_first")
+
+    for reply in ("probably the ledger one", "some-other-gap", ""):
+        discover_skill_signals(
+            tmp_path, "USER: rotate the signing key", session="chat_second",
+            llm_invoke=_signal_then_match(_gap_signal("signing-key-rotation"), reply))
+
+    assert {g["skill"] for g in open_gaps(tmp_path)} == {
+        "new:ledger-reconciliation", "new:signing-key-rotation"}
+
+
+def test_a_failed_question_keeps_the_gap_under_its_own_name(tmp_path):
+    from durin.agent.skill_observations import open_gaps
+
+    log_observation(tmp_path, skill="new:ledger-reconciliation", kind="gap",
+                    issue="compared the ledgers by hand", improvement="diff by invoice id",
+                    session="chat_first")
+
+    def inv(prompt, **kw):
+        if "NEW GAP\n" in prompt:
+            raise RuntimeError("endpoint down")
+        return _gap_signal("signing-key-rotation")
+
+    logged = discover_skill_signals(
+        tmp_path, "USER: rotate the signing key", session="chat_second", llm_invoke=inv)
+
+    assert [s["skill"] for s in logged] == ["new:signing-key-rotation"]
+    assert len(open_gaps(tmp_path)) == 2
+
+
+def test_no_question_is_asked_when_nothing_is_flagged_or_the_name_is_reused(tmp_path):
+    calls = []
+    discover_skill_signals(
+        tmp_path, "USER: the ledgers disagree", session="chat_first",
+        llm_invoke=_signal_then_match(_gap_signal("ledger-reconciliation"), "NONE", calls))
+    assert len(calls) == 1          # nothing flagged yet
+
+    discover_skill_signals(
+        tmp_path, "USER: the ledgers disagree again", session="chat_second",
+        llm_invoke=_signal_then_match(
+            _gap_signal("ledger-reconciliation", issue="a second, differently worded sighting"),
+            "NONE", calls))
+    assert len(calls) == 2          # the pass reused the name itself
+
+
+def test_a_turned_down_procedure_seen_under_another_name_opens_nothing(tmp_path):
+    from durin.agent.skill_observations import GAP_HANDOVERS, note_gap_handovers, open_gaps
+
+    for n in range(GAP_HANDOVERS):
+        log_observation(tmp_path, skill="new:queue-sorting", kind="gap",
+                        issue=f"case{n} step{n} queue{n} sorted{n} by hand",
+                        improvement="write one", session=f"chat_{n}")
+        note_gap_handovers(tmp_path, ["queue-sorting"])
+    assert open_gaps(tmp_path) == []
+
+    logged = discover_skill_signals(
+        tmp_path, "USER: sort the queue", session="chat_9",
+        llm_invoke=_signal_then_match(_gap_signal("backlog-triage"), "queue-sorting"))
+
+    assert logged == []
+    assert open_gaps(tmp_path) == []
+
+
+def test_the_event_counts_the_gaps_recognised_under_another_name(tmp_path, monkeypatch):
+    import durin.agent.tools._telemetry as tel
+
+    events = []
+    monkeypatch.setattr(tel, "emit_tool_event", lambda name, data: events.append((name, data)))
+    log_observation(tmp_path, skill="new:ledger-reconciliation", kind="gap",
+                    issue="compared the ledgers by hand", improvement="diff by invoice id",
+                    session="chat_first")
+
+    discover_skill_signals(
+        tmp_path, "USER: the ledgers disagree again", session="chat_second",
+        llm_invoke=_signal_then_match(_gap_signal("invoice-mismatch-audit"),
+                                      "new:ledger-reconciliation"))
+
+    data = [d for n, d in events if n == "memory.dream.skill_signals"][-1]
+    assert data["gaps_matched"] == 1
+    assert data["skills"] == ["new:ledger-reconciliation"]

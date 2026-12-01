@@ -460,6 +460,35 @@ CROSS-CUTTING PRINCIPLES — every skill you author or adapt must comply:
 # occasions. One sighting says a procedure happened, not that it will again.
 _GAP_MIN_OCCASIONS = 2
 
+# Turns the authoring agent gets. One gap takes several: search the installed
+# skills, read the nearest ones, write the skill or close the gap against the
+# skill that covers it, then answer. The allowance grows with the gaps handed
+# over; a run that ends on the limit instead of on its answer is not recorded
+# as settled and counts no gap as turned down.
+_SKILL_EXTRACT_TURNS_PER_GAP = 12
+_SKILL_EXTRACT_MIN_TURNS = 24
+_SKILL_EXTRACT_MAX_TURNS = 96
+
+
+def _skill_extract_turns(ready_gaps: int) -> int:
+    return min(_SKILL_EXTRACT_MAX_TURNS,
+               max(_SKILL_EXTRACT_MIN_TURNS, _SKILL_EXTRACT_TURNS_PER_GAP * ready_gaps))
+
+
+def _memory_model_window() -> int | None:
+    """The memory model's context window, so a long authoring run is trimmed
+    to fit instead of growing until the endpoint refuses it. None when the
+    config cannot say."""
+    try:
+        from durin.config.loader import load_config
+        from durin.memory.model_resolve import resolve_aux_preset
+        from durin.providers.factory import preset_context_window
+
+        config = load_config()
+        return preset_context_window(config, resolve_aux_preset(config, purpose="memory"))
+    except Exception:  # noqa: BLE001
+        return None
+
 
 def _gaps_by_readiness(workspace: Path, min_occasions: int) -> tuple[list[dict], list[dict]]:
     """The open gaps split in two: those seen often enough to author from,
@@ -859,7 +888,9 @@ async def _skill_extract_async(
     try:
         result = await AgentRunner(provider).run(AgentRunSpec(
             initial_messages=messages, tools=tools, model=model,
-            max_iterations=8, max_tool_result_chars=8000,
+            max_iterations=_skill_extract_turns(len(ready)),
+            max_tool_result_chars=8000,
+            context_window_tokens=_memory_model_window(),
             fail_on_tool_error=False, workspace=Path(workspace),
         ))
     except Exception as exc:  # noqa: BLE001
