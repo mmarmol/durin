@@ -12,6 +12,14 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   fetchMemoryGraph: vi.fn(),
   fetchMemorySubgraph: vi.fn(),
   fetchMemoryEntity: vi.fn(),
+  // The view loads the pinned rules on mount; these tests are not about them.
+  fetchMemoryPins: vi.fn().mockResolvedValue({
+    budget: 1500,
+    tokens: 0,
+    person_tokens: 0,
+    over_budget: false,
+    pins: [],
+  }),
 }));
 
 import { MemoryGraphView } from "@/components/MemoryGraphView";

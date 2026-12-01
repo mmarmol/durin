@@ -88,8 +88,10 @@ def ensure_owner(workspace: Path, owner_ref: str, *, name: str | None = None) ->
 
 
 def mark_always_on(workspace: Path, ref: str, on: bool = True, *,
-                   create: bool = True) -> None:
-    """Mark a feedback entity always_on (dream-owned attribute).
+                   create: bool = True) -> bool:
+    """Mark a feedback entity always_on, as the nightly pass does. Returns
+    whether the flag was written: a flag a person set outranks this write
+    and stays as it is.
 
     A curation write: the flag says where the page is shown, not what it
     says, so the page keeps its ``updated_at`` and its page-level author.
@@ -97,13 +99,14 @@ def mark_always_on(workspace: Path, ref: str, on: bool = True, *,
     ``create=False`` is for a caller that flags pages it found on disk: a page
     removed since then raises ``FileNotFoundError`` instead of coming back as
     an empty page that carries only the flag."""
-    write_entity(
+    result = write_entity(
         workspace, ref,
         [FieldPatch(kind="attribute", key="always_on", value=bool(on),
                     author="dream", source_ref="hot_layer_policy",
                     at=datetime.now(timezone.utc))],
         create=create, curation=True,
     )
+    return bool(result.committed)
 
 
 def list_always_on(workspace: Path) -> list[str]:

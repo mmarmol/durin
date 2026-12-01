@@ -68,8 +68,11 @@ the system distils it.
 
 **The type you choose decides how the memory comes back:**
 - `feedback` / `stance` / `practice` — how you should work. Only these are
-  *eligible* to be **pinned**: re-fed into every prompt automatically. State WHY
-  it matters and HOW to apply it, so you can judge edge cases.
+  *eligible* to be **pinned**: re-fed into every prompt. The system pins a few
+  by itself; when the user asks for a rule to apply always (or to stop being
+  applied always), pass `pinned` true or false on that entity — never on your
+  own initiative. State WHY it matters and HOW to apply it, so you can judge
+  edge cases.
 - the user's `person` entity — pinned as "who you're talking to".
 - any other type — open vocabulary; retrieved when you search for it, not pinned.
 

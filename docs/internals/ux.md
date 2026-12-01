@@ -592,6 +592,21 @@ get a filter row. The type legend groups the open-vocabulary type long tail
 behind a single "others" row past a fixed number of shown types, so an
 idiosyncratic workspace's type list can't overflow the toolbar.
 
+**Pinned rules.** The memory page is where a person decides which guidance
+pages (`stance` / `practice` / `feedback`) go into every prompt. The entities
+toolbar carries a "Pinned rules" button with the count; its popover
+(`MemoryPinsOverview`, `webui/src/components/MemoryPins.tsx`) lists every
+pinned page with its token cost and an owner badge — pinned by the person, or
+picked automatically by the nightly pass — above the tokens used out of the
+budget, and unpins a row in one click. The entity detail panel shows the same
+for one page in a strip under its header (`EntityPinControl`): the status, the
+cost, Pin or Unpin, and for an automatic pin "Keep pinned", which makes it the
+person's. Both read and write through `GET` / `POST /api/v1/memory/pins`
+(`MemoryService`), share one state (`useMemoryPins`), and say that a change
+applies from the next conversation. A pin that would not fit next to the
+person's other pins is refused by the API with the numbers, shown inline.
+
+
 **Related mini-graph.** The entity detail panel's Info tab carries a
 compact ego-graph — the selected entity's direct neighbors laid out on a
 ring, ranked by weight and capped, sessions and phantoms excluded. A

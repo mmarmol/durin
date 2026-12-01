@@ -130,9 +130,14 @@ def get_entity_detail(
             "entries": entries,
         }
 
+    from durin.memory.pins import pin_state
+
     return {
         "ref": entity_ref,
         "page": _serialize_page(page),
+        # Whether the page is in every prompt's pinned block, and who put it
+        # there: {"eligible", "pinned", "owner": "person"|"auto"|None, "tokens"}.
+        "pin": pin_state(entity_ref, page),
         "provenance": _provenance_events(page),
         "history": _load_history(memory_root, page_path, history_limit),
         "archive": _load_archive(memory_root, type_, slug),

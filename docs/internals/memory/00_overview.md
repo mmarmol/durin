@@ -296,7 +296,9 @@ session close) run only the extract pass, throttled by `ReactiveDreamGate`.
    only when the caller supplies a model call, which the nightly run does not — skip any
    page above the per-rule ceiling, fit the order within `always_on_token_budget` tokens,
    and flip `always_on` flags. A pinned rule keeps its place: a page the dream edited
-   fills free budget and never pushes a standing rule out.
+   fills free budget and never pushes a standing rule out. A person's own pins and unpins
+   (dashboard, or the agent on request) are counted first and never changed by the pass,
+   and a merge carries the pin to the surviving page.
    Only the flag changes; no entities are ever deleted by this pass. The principal
    resolver injects always_on entities into the pinned context on every agent turn.
 

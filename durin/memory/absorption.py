@@ -607,6 +607,13 @@ def _merge_pages(
     # clobber a user attribute.)
     merged_attributes = dict(absorbed.attributes)
     merged_attributes.update(canonical.attributes)
+    # The pin flag is the exception: it is decided as one fact with its
+    # provenance entry (set further down), so a pinned rule absorbed into a
+    # page that is not pinned stays in the prompt.
+    from durin.memory.pins import PIN_KEY, merged_pin
+    pin = merged_pin(canonical, absorbed)
+    if pin is not None:
+        merged_attributes[PIN_KEY] = pin[0]
 
     # derived_from: union+dedup, canonical order first. The field is NOT
     # carried via `extra` (it's a known kwarg), so it must be passed explicitly
@@ -626,6 +633,11 @@ def _merge_pages(
     attr_prov = dict(merged_prov.get("attributes") or {})
     for k, entry in ((absorbed.provenance or {}).get("attributes") or {}).items():
         attr_prov.setdefault(k, entry)
+    if pin is not None:
+        if pin[1] is not None:
+            attr_prov[PIN_KEY] = pin[1]
+        else:
+            attr_prov.pop(PIN_KEY, None)
     if attr_prov:
         merged_prov["attributes"] = attr_prov
 

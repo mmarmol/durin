@@ -1792,10 +1792,14 @@ class MemoryDreamAlwaysOnEvent(TypedDict):
     more than the per-rule ceiling; ``dropped`` were removed by the
     contradiction judge; ``tokens`` is the budget consumed by the selected set; ``changed``
     is the number of pages whose flag the run set or cleared — zero when
-    no page's content changed since the run before.
+    no page's content changed since the run before. ``selected`` and
+    ``tokens`` include the pages a person pinned, which the pass counts first
+    and never sets or clears; ``person`` is how many those are.
     """
 
     selected: int
+    person: NotRequired[int]        # of ``selected``, pinned by a person
+    over_budget: NotRequired[bool]  # the pages people pinned exceed the budget
     pruned: int
     oversized: int
     dropped: int
@@ -1869,6 +1873,18 @@ class MemoryDreamVectorUnavailableEvent(TypedDict):
 
     iteration: NotRequired[int]
     session_key: NotRequired[str | None]
+
+
+class MemoryPinSetEvent(TypedDict):
+    """The agent recorded a person's wish to pin or unpin a guidance page
+    (``memory_upsert_entity`` with ``pinned``). ``applied`` is false when the
+    choice was refused; ``error`` then says why (``over_budget``,
+    ``not_eligible``, ``not_found``)."""
+
+    ref: str
+    pinned: bool
+    applied: bool
+    error: NotRequired[str | None]
 
 
 class MemoryUpsertEntityEvent(TypedDict):
@@ -2260,6 +2276,7 @@ EVENTS: dict[str, type] = {
     "memory.ingest": MemoryIngestEvent,
     "memory.forget": MemoryForgetEvent,
     "memory.upsert_entity": MemoryUpsertEntityEvent,
+    "memory.pin_set": MemoryPinSetEvent,
     "memory.entity_relation_cap_warned": MemoryEntityRelationCapWarnedEvent,
     "memory.entity_relation_cap_rejected": MemoryEntityRelationCapRejectedEvent,
     # Memory subsystem (Phase 2 — embedding)
