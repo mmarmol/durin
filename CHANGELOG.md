@@ -5,6 +5,26 @@ notes as a [GitHub Release](https://github.com/mmarmol/durin/releases).
 Entries are curated at release time from the merged pull requests since the
 previous tag — highlights first, then changes grouped by area.
 
+## 0.15.2 — 2026-12-01
+
+### Highlights
+
+- **A rule pinned into every prompt stays pinned.** The nightly pass that
+  chooses the always-on guidance ordered every candidate by most recently
+  updated and refilled the budget from the top, so any page the pass had
+  edited the night before outranked the rules already there. On an instance
+  with about 250 candidate rules, one long procedure page updated by a
+  scheduled job took most of the budget and pushed nine behaviour rules —
+  reply language, answer length, evidence — out of every prompt. The order
+  is now: pages you wrote by hand, then the rules already pinned, then the
+  rest. A pinned rule leaves only when it is removed, turns into a document
+  stub, contradicts a higher rule or grows past the per-rule ceiling; an
+  edited page fills free budget and never pushes a standing rule out. (#762)
+- **One page cannot take the room of many rules.** A page that costs more
+  than a third of the default always-on budget is never pinned, whatever the
+  budget: it is a procedure or reference page, and search reaches it.
+  `memory.dream.always_on` reports those as `oversized`. (#762)
+
 ## 0.15.1 — 2026-11-30
 
 ### Highlights
