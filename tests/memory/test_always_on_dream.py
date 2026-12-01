@@ -114,9 +114,8 @@ def _seed_from_document(ws, entities):
 
 
 def test_runs_with_no_content_change_flip_no_flag(tmp_path):
-    # More rules than the budget holds: x is pinned, then two newer rules
-    # push it out. Unpinning x must not make x the newest page, or the next
-    # run pins it again and unpins another, every night.
+    # More rules than the budget holds. Whatever the first run pins, the runs
+    # after it over unchanged pages must pin the same set and flip nothing.
     _feedback(tmp_path, "stance:x", "Guidance x.", "Rule X")
     budget = 2 * _tok(tmp_path, "stance:x")
     assert run_always_on_pass(tmp_path, token_budget=budget)["changed"] == 1
@@ -124,15 +123,125 @@ def test_runs_with_no_content_change_flip_no_flag(tmp_path):
     _feedback(tmp_path, "stance:b", "Guidance b.", "Rule B")
 
     first = run_always_on_pass(tmp_path, token_budget=budget)
-    assert first["pruned"] == 1 and first["changed"] == 3
+    assert first["pruned"] == 1 and first["changed"] == 1
     pinned = set(list_always_on(tmp_path))
-    assert pinned == {"stance:a", "stance:b"}
+    assert len(pinned) == 2 and "stance:x" in pinned
 
     for _ in range(2):
         again = run_always_on_pass(tmp_path, token_budget=budget)
         assert again["pruned"] == 1
         assert again["changed"] == 0
         assert set(list_always_on(tmp_path)) == pinned
+
+
+# --- a standing rule keeps its place -----------------------------------------
+
+
+def _edit(ws, ref, text):
+    """New content on an existing page, as the extract pass leaves it: the
+    page becomes the most recently updated one."""
+    write_entity(ws, ref, [FieldPatch(kind="body_replace", value=text, author="agent",
+                 source_ref="s2", at=datetime.now(timezone.utc))])
+
+
+def test_a_page_the_dream_edited_does_not_push_standing_rules_out(tmp_path):
+    rules = ["feedback:reply-language", "feedback:short-answers", "stance:verify-first"]
+    for ref in rules:
+        _feedback(tmp_path, ref, f"Standing rule {ref}.", ref)
+    _feedback(tmp_path, "practice:weekly-report", "Run the weekly report script.", "Report")
+    budget = sum(_tok(tmp_path, r) for r in rules)
+    for ref in rules:
+        from durin.memory.principal import mark_always_on
+        mark_always_on(tmp_path, ref, True)
+
+    # The procedure page is rewritten: newest page in the tree, and as large
+    # as two of the rules together.
+    _edit(tmp_path, "practice:weekly-report",
+          "Run the weekly report script, then check its exit code and summary line.")
+    assert _page(tmp_path, "practice:weekly-report").updated_at > max(
+        _page(tmp_path, r).updated_at for r in rules)
+
+    out = run_always_on_pass(tmp_path, token_budget=budget)
+    assert set(list_always_on(tmp_path)) == set(rules)
+    assert out["changed"] == 0
+
+
+def test_a_new_rule_takes_free_budget_next_to_the_standing_ones(tmp_path):
+    _feedback(tmp_path, "stance:verify-first", "Verify before claiming.", "Verify")
+    run_always_on_pass(tmp_path, token_budget=10_000)
+    _feedback(tmp_path, "feedback:short-answers", "Keep answers short.", "Short")
+
+    out = run_always_on_pass(tmp_path, token_budget=10_000)
+    assert set(list_always_on(tmp_path)) == {"stance:verify-first", "feedback:short-answers"}
+    assert out["changed"] == 1
+
+
+def test_an_edited_standing_rule_stays_pinned(tmp_path):
+    _feedback(tmp_path, "stance:verify-first", "Verify before claiming.", "Verify")
+    _feedback(tmp_path, "feedback:short-answers", "Keep answers short.", "Short")
+    budget = _tok(tmp_path, "stance:verify-first") + 4
+    from durin.memory.principal import mark_always_on
+    mark_always_on(tmp_path, "stance:verify-first", True)
+    _edit(tmp_path, "feedback:short-answers", "Keep every answer short.")
+
+    out = run_always_on_pass(tmp_path, token_budget=budget)
+    assert list_always_on(tmp_path) == ["stance:verify-first"]
+    assert out["changed"] == 0
+
+
+def test_a_standing_rule_the_judge_drops_loses_its_place(tmp_path):
+    _feedback(tmp_path, "stance:terse", "Always be terse.", "Terse")
+    _feedback(tmp_path, "stance:verbose", "Always be detailed and verbose.", "Verbose")
+    from durin.memory.principal import mark_always_on
+    mark_always_on(tmp_path, "stance:verbose", True)
+
+    out = run_always_on_pass(tmp_path, token_budget=10_000,
+                             llm_invoke=lambda p, **k: "stance:terse")
+    assert list_always_on(tmp_path) == ["stance:terse"]
+    assert out["dropped"] == 1
+
+
+# --- one rule cannot take the room of many -----------------------------------
+
+
+def _long_text():
+    return " ".join(f"Step {i}: run the command and check the output line." for i in range(120))
+
+
+def test_a_page_above_the_per_rule_ceiling_is_never_pinned(tmp_path):
+    from durin.memory.always_on_dream import MAX_RULE_TOKENS
+
+    _feedback(tmp_path, "practice:runbook", _long_text(), "Runbook")
+    _feedback(tmp_path, "stance:verify-first", "Verify before claiming.", "Verify")
+    assert _tok(tmp_path, "practice:runbook") > MAX_RULE_TOKENS
+
+    out = run_always_on_pass(tmp_path, token_budget=100_000)  # room is not the reason
+    assert list_always_on(tmp_path) == ["stance:verify-first"]
+    assert out["oversized"] == 1 and out["pruned"] == 1
+
+
+def test_a_pinned_page_that_outgrew_the_ceiling_is_unpinned(tmp_path):
+    _feedback(tmp_path, "practice:runbook", "Run the script.", "Runbook")
+    run_always_on_pass(tmp_path, token_budget=100_000)
+    assert list_always_on(tmp_path) == ["practice:runbook"]
+
+    _edit(tmp_path, "practice:runbook", _long_text())
+    out = run_always_on_pass(tmp_path, token_budget=100_000)
+    assert list_always_on(tmp_path) == []
+    assert out["oversized"] == 1 and out["changed"] == 1
+    assert (tmp_path / "memory/entities/practice/runbook.md").exists()
+
+
+def test_a_hand_written_rule_enters_ahead_of_the_pinned_ones(tmp_path):
+    _feedback(tmp_path, "stance:agent", "Prefer rigor over speed today.", "Rigor")
+    budget = _tok(tmp_path, "stance:agent") + 4
+    run_always_on_pass(tmp_path, token_budget=budget)
+    assert list_always_on(tmp_path) == ["stance:agent"]
+
+    _hand_written(tmp_path, "stance:mine", "Never invent facts.", "Verified only")
+    assert _tok(tmp_path, "stance:mine") <= budget
+    run_always_on_pass(tmp_path, token_budget=budget)
+    assert list_always_on(tmp_path) == ["stance:mine"]
 
 
 def test_document_seeded_page_is_never_pinned(tmp_path):

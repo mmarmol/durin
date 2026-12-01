@@ -573,7 +573,7 @@ passes (extract/refine/skill), background file watching, and health checks. See
 | `session_summary_idle_hours` | `6` | Hours a conversation must have been idle before the nightly pass summarizes it; a live session is left to the compactor |
 | `max_rss_mb` | `0` | RSS cap in MB for the dream worker's process tree; above it the tree is stopped and the dream retries on the next trigger. `0` = automatic (a fraction of total RAM) |
 | `min_available_mb` | `1024` | Skip spawning a reactive dream while available system memory is below this many MB (the next trigger or the nightly run picks the work up); `0` disables |
-| `always_on_token_budget` | `1500` | Token budget for the always-on guidance pin injected into every prompt; `0` disables |
+| `always_on_token_budget` | `1500` | Token budget for the always-on guidance pin injected into every prompt; `0` disables. A rule that is pinned stays pinned; new rules fill the free budget, and a single page larger than a short rule is never pinned |
 
 **`memory.dream.auto_absorb`** — post-dream automatic entity deduplication (ON by default):
 

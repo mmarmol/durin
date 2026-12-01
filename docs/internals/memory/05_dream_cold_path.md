@@ -890,9 +890,9 @@ deliberately left out until the vocabulary is large enough to warrant it.
 (`durin/memory/always_on_dream.py`) chooses which **feedback entities** —
 `stance` / `practice` / `feedback` types — are injected into *every* prompt (the
 pinned "Always-on guidance" block built by `principal.build_pinned_context`). It
-gathers and token-counts the candidate pages, ranks them best-first, fits the
-ranked list into `token_budget` (a hard ceiling; a smaller later item may still
-fit, so overflow *skips* rather than breaks), and flips the `always_on` flag on
+gathers and token-counts the candidate pages, orders them, fits that order into
+`token_budget` (a hard ceiling; a smaller later item may still fit, so overflow
+*skips* rather than breaks), and flips the `always_on` flag on
 the survivors via `principal.mark_always_on` while unmarking every other page of
 those types. **Only the flag changes — no entity is ever deleted**, so a pruned
 item returns automatically when the budget frees.
@@ -916,7 +916,22 @@ read as document-seeded: a seeded page with a body that the agent later appended
 a rule to, and a seeded page with a body that survived a refine merge with a
 rule.
 
-**Ranking.** The order depends on what the caller passes:
+**Order.** Three groups, filled one after the other: pages the user wrote by
+hand, then the pages that are already pinned, then every other candidate. A
+pinned rule therefore keeps its place. It loses it only when it is removed,
+becomes document-seeded, is dropped by the judge as a contradiction, or
+outgrows the per-rule ceiling. A page the dream edited last night — which makes
+it the most recently updated one — fills free budget; it does not push a
+standing rule out. A hand-written page is the one exception, because a person
+put it there.
+
+**Per-rule ceiling.** A candidate whose rendered block costs more than
+`MAX_RULE_TOKENS` is never pinned, whatever the budget. The pin holds short
+standing rules; a longer page is a procedure or reference material that search
+reaches, and pinning one would spend the room of several rules in every
+prompt. The event counts these as `oversized`.
+
+**Ranking inside a group.** It depends on what the caller passes:
 
 - **No `llm_invoke`** — pages the user wrote by hand (page-level author
   `user_authored`) first, then the most recently updated (`updated_at`). The
@@ -934,7 +949,9 @@ re-created as an empty one that carries only the flag.
 `updated_at` nor the page-level author, so `updated_at` keeps meaning "the
 content changed" and a flag flip moves neither part of the ranking key. A run
 over pages whose content did not change therefore selects the same set and
-flips nothing. The refine pass's content fingerprint excludes the flag for the
+flips nothing, and a run after a content change flips only what the order
+above allows: a new rule into free budget, or a pinned one out for the reasons
+listed. The refine pass's content fingerprint excludes the flag for the
 same reason. `memory.dream.always_on` reports the flips as `changed`.
 
 The principal's own page ("Who you're talking to") is rendered with its **body**
