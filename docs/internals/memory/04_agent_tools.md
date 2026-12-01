@@ -242,10 +242,32 @@ The agent deliberately has no `attributes` parameter — the Dream extract pass
 reads the prose `body` and writes typed attributes. This keeps the write
 interface simple and lets the LLM focus on facts rather than schema.
 
+**Pinning on request.** `pinned` (optional boolean) records a person's wish to
+have a `feedback` / `stance` / `practice` page in every prompt (`true`) or out
+of it (`false`); omitted, the tool touches no pin. The choice is a person's,
+so it is taken only in a conversation with one: the tool reads the session the
+runtime bound to the turn and applies it only for a chat-bearing session kind
+(`approval.is_interactive`) — a scheduled job, a workflow, a sub-agent or the
+nightly pass gets `{"applied": false}` with the reason, and the page itself is
+still written. An accepted choice goes through `pins.set_pin` with the turn as
+its source and is owned by the person from then on (see the always_on pass in
+[05_dream_cold_path.md](05_dream_cold_path.md)). The result says when it does
+not fit the budget or the type cannot be pinned, and that a pin takes effect
+from the next conversation, because the pinned block is rendered once per
+session.
+
 **Return:**
 
 ```json
 {"ref": "company:mxhero", "committed": true}
+```
+
+With `pinned`:
+
+```json
+{"ref": "feedback:reply-language", "committed": true,
+ "pin": {"applied": true, "pinned": true, "note": "takes effect from the next conversation",
+         "tokens_used": 412, "budget": 1500}}
 ```
 
 `committed` is true when a commit was written and false when the call changed

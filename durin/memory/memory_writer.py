@@ -89,6 +89,9 @@ _MAX_RETRIES = 30
 # Bridge: page-level author (2 values) → field-level author (3 values).
 # `dream` is passed explicitly by the dream paths; there is no page-level
 # equivalent, by design.
+# The attribute that puts a page in every prompt's pinned block.
+_PIN_KEY = "always_on"
+
 _PAGE_TO_FIELD = {"agent_created": "agent", "user_authored": "user"}
 
 # In-process per-repo write lock (in-process ref-CAS thread race, NOT audit
@@ -340,6 +343,14 @@ def write_entity(
     _ensure_repo(root)
     rel = _rel_path(ref)
     type_, _, slug = ref.partition(":")
+
+    # Where a page is shown is not a fact about its subject. The pin flag is
+    # written only by a curation write — the always-on pass or a person's
+    # choice — so an attribute named after it that a model extracted from a
+    # conversation or a document is dropped here, whichever pass proposed it.
+    if not curation:
+        patches = [p for p in patches
+                   if not (p.kind == "attribute" and p.key == _PIN_KEY)]
 
     # Resolve field-level author once (the ambient scope is stable per call).
     for patch in patches:

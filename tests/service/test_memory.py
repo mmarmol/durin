@@ -299,3 +299,89 @@ async def test_subgraph_requires_memory_read(tmp_path):
     nobody = Principal.remote(subject="t1", scopes=frozenset())
     with pytest.raises(ForbiddenError):
         await svc.subgraph(MemorySubgraphQuery(ref="person:alice"), nobody)
+
+
+# ---------------------------------------------------------------------------
+# pins: a person's choice of what goes into every prompt
+# ---------------------------------------------------------------------------
+
+
+def _guidance(ws: Path, ref: str, text: str) -> None:
+    from datetime import datetime, timezone
+
+    from durin.memory.field_patch import FieldPatch
+    from durin.memory.memory_writer import write_entity
+
+    write_entity(ws, ref, [FieldPatch(kind="body_append", value=text, author="agent",
+                 source_ref="s", at=datetime.now(timezone.utc))], create=True, name=ref)
+
+
+@pytest.fixture
+def pin_budget(monkeypatch):
+    import durin.memory.pins as pins
+
+    def _set(tokens: int) -> None:
+        monkeypatch.setattr(pins, "configured_budget", lambda: tokens)
+    _set(10_000)
+    return _set
+
+
+async def test_pinning_through_the_service_shows_in_the_overview_and_the_page(
+        tmp_path: Path, pin_budget) -> None:
+    from durin.service.memory import MemoryPinCommand
+
+    _guidance(tmp_path, "stance:verify-first", "Verify before claiming.")
+    svc = MemoryService(lambda: tmp_path)
+    writer = Principal.local()
+
+    out = await svc.set_pin(MemoryPinCommand(ref="stance:verify-first", pinned=True), writer)
+
+    assert [(p.ref, p.owner) for p in out.pins] == [("stance:verify-first", "person")]
+    assert out.budget == 10_000 and out.tokens == out.person_tokens > 0
+    assert (await svc.pins(writer)).pins == out.pins
+    detail = await svc.entity(MemoryEntityQuery(ref="stance:verify-first"), writer)
+    assert detail.data["pin"] == {"eligible": True, "pinned": True, "owner": "person",
+                                  "tokens": out.tokens}
+
+    out = await svc.set_pin(MemoryPinCommand(ref="stance:verify-first", pinned=False), writer)
+    assert out.pins == []
+
+
+async def test_the_pin_route_answers_each_refusal_with_its_own_error(
+        tmp_path: Path, pin_budget) -> None:
+    from durin.service.memory import MemoryPinCommand
+    from durin.service.types import ConflictError
+
+    _guidance(tmp_path, "stance:a", "Guidance A, stated plainly.")
+    _guidance(tmp_path, "stance:b", "Guidance B, stated plainly.")
+    _guidance(tmp_path, "topic:billing", "How billing works.")
+    svc = MemoryService(lambda: tmp_path)
+    writer = Principal.local()
+
+    with pytest.raises(NotFoundError):
+        await svc.set_pin(MemoryPinCommand(ref="stance:missing", pinned=True), writer)
+    with pytest.raises(ValidationFailedError):
+        await svc.set_pin(MemoryPinCommand(ref="topic:billing", pinned=True), writer)
+    from durin.memory.entity_page import EntityPage
+    from durin.memory.pins import pin_cost
+
+    room = pin_cost(EntityPage.from_file(
+        tmp_path / "memory" / "entities" / "stance" / "a.md")) + 2
+    pin_budget(room)
+    await svc.set_pin(MemoryPinCommand(ref="stance:a", pinned=True), writer)
+    with pytest.raises(ConflictError) as exc:
+        await svc.set_pin(MemoryPinCommand(ref="stance:b", pinned=True), writer)
+    assert exc.value.details["budget"] == room
+
+
+async def test_pinning_needs_the_write_scope(tmp_path: Path, pin_budget) -> None:
+    from durin.service.memory import MemoryPinCommand
+    from durin.service.principal import Scope
+
+    _guidance(tmp_path, "stance:a", "Guidance A.")
+    svc = MemoryService(lambda: tmp_path)
+    reader = Principal(subject="t", scopes=frozenset({Scope.MEMORY_READ.value}), kind="remote")
+
+    with pytest.raises(ForbiddenError):
+        await svc.set_pin(MemoryPinCommand(ref="stance:a", pinned=True), reader)
+    assert (await svc.pins(reader)).pins == []

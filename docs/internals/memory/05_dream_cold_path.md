@@ -918,17 +918,52 @@ read as document-seeded: a seeded page with a body that the agent later appended
 a rule to, and a seeded page with a body that survived a refine merge with a
 rule.
 
-**Order.** Three groups, filled one after the other: pages the user wrote by
-hand, then the pages that are already pinned, then every other candidate. A
-pinned rule therefore keeps its place. It loses it only when it is removed,
-becomes document-seeded, is dropped by the judge as a contradiction, or
-outgrows the per-rule ceiling. A page the dream edited last night — which makes
-it the most recently updated one — fills free budget; it does not push a
-standing rule out. A hand-written page is the one exception, because a person
-put it there.
+**Who owns a pin.** The flag has two possible owners, read from the
+attribute's own provenance entry (`pins.pin_owner`, `durin/memory/pins.py`):
+an entry authored `user` is a **person's** choice, any other — or none — is
+the **pass's**. A person pins or unpins from the dashboard or by telling the
+agent; both go through `pins.set_pin`, a curation write authored `user`. The
+pass never touches a person's flag: a page a person pinned stays pinned and
+its cost comes out of the budget before anything else, a page a person
+unpinned is never a candidate, and `mark_always_on` — which writes as `dream`,
+a lower rank in the writer — reports whether its write landed, so a refused
+one is not counted as a change. A person's pins are not subject to the
+per-rule ceiling or to the pass's fit: `set_pin` refuses a pin when the pages
+people pinned would no longer fit the budget together, and if they grow past
+it afterwards they all stay, the pass pins nothing of its own, and the event
+carries `over_budget`. With `token_budget` 0 the pass pins nothing; pages a
+person pinned stay.
+
+An attribute named `always_on` that a model extracted from a conversation or
+a document never reaches a page: `write_entity` drops it from every write that
+is not a curation write, whichever pass proposed it.
+
+**Order.** With a person's pins set aside, the pass fills what is left of the
+budget in three groups: pages the user wrote by hand, then the pages it
+already pinned, then every other candidate. A page it pinned keeps its place
+against newcomers: one the dream edited last night — which makes it the most
+recently updated — fills free budget and does not push a standing rule out.
+Among the pages it already pinned the order is by when each was pinned, the
+longest first. They can stop fitting together — a merge made one of them
+larger, or the budget was lowered — and then the last one pinned is the one
+that leaves. Apart from that, a page the pass pinned loses its place when it
+is removed, becomes document-seeded, is dropped by the judge as a
+contradiction, outgrows the per-rule ceiling, or a person unpins it.
+
+**Merges.** When one page absorbs another (`absorption._merge_pages`, the
+same code for the nightly merge and for one decided in the review queue), the
+pin is decided as one fact with its provenance entry (`pins.merged_pin`)
+instead of by the rule for other attributes, where the surviving page's value
+wins. A person's choice on either page beats the pass's; when both are a
+person's, the surviving page's stands. Between two flags the pass set, pinned
+wins: the text of the pinned rule now lives in the surviving page, and an
+"off" the pass wrote there only meant the budget was full that night. The
+surviving page inherits the absorbed page's entry, so it keeps that rule's
+place in the order above. An unmerge restores the absorbed page with the flag
+and owner it had; a rename moves both with the page.
 
 **Per-rule ceiling.** A candidate whose rendered block costs more than
-`MAX_RULE_TOKENS` is never pinned, whatever the budget. The pin holds short
+`MAX_RULE_TOKENS` is never pinned by the pass, whatever the budget. The pin holds short
 standing rules; a longer page is a procedure or reference material that search
 reaches, and pinning one would spend the room of several rules in every
 prompt. The event counts these as `oversized`.

@@ -15,6 +15,7 @@ from durin.agent.tools._telemetry import emit_tool_event
 from durin.agent.tools.base import Tool, tool_parameters
 from durin.agent.tools.schema import (
     ArraySchema,
+    BooleanSchema,
     ObjectSchema,
     StringSchema,
     tool_parameters_schema,
@@ -82,6 +83,15 @@ _PARAMETERS = tool_parameters_schema(
         "the text you pass. Use 'replace' only to correct/rewrite the full "
         "body. A replace over a user-authored body degrades to an append.",
         enum=["append", "replace"],
+        nullable=True,
+    ),
+    pinned=BooleanSchema(
+        description=(
+            "Only for a feedback / stance / practice entity, and only when the "
+            "user asks for it: true puts the page in every prompt from the "
+            "next conversation on (\"always do this\", \"from now on\"), false "
+            "takes it out. Omit otherwise — the system decides by itself."
+        ),
         nullable=True,
     ),
 )
@@ -158,7 +168,44 @@ class MemoryUpsertEntityTool(Tool):
             "memory.upsert_entity",
             {"ref": ref, "committed": result.committed, "retries": result.retries},
         )
-        return {"ref": ref, "committed": result.committed}
+        out: dict[str, Any] = {"ref": ref, "committed": result.committed}
+        if kwargs.get("pinned") is not None:
+            out["pin"] = self._pin(ref, bool(kwargs["pinned"]), src)
+        return out
+
+    def _pin(self, ref: str, pinned: bool, source: str) -> dict[str, Any]:
+        """Record the person's wish to pin or unpin ``ref``.
+
+        The wish is a person's, so it is taken only in a conversation with
+        one: a scheduled job, a workflow or the nightly pass has nobody
+        asking, and a pin from there would be the model deciding what goes in
+        every prompt. Whether a person is there is read from the session the
+        runtime bound to this turn, never from an argument."""
+        from durin.agent.approval import is_interactive
+        from durin.memory.pins import set_pin
+        from durin.telemetry.logger import current_telemetry
+
+        tl = current_telemetry()
+        session_key = getattr(tl, "session_key", None) if tl is not None else None
+        if not is_interactive(session_key):
+            return {"applied": False,
+                    "reason": "no person is part of this run; pinning is a person's choice"}
+        result = set_pin(self._workspace, ref, pinned, source=source)
+        emit_tool_event("memory.pin_set", {
+            "ref": ref, "pinned": pinned, "applied": bool(result.get("ok")),
+            "error": result.get("error")})
+        if result.get("error") == "over_budget":
+            return {"applied": False, "reason": (
+                f"it costs {result['tokens']} tokens and the pages already pinned by a "
+                f"person take {result['person_tokens']} of the {result['budget']} budget; "
+                "ask the user which pinned rule to take out")}
+        if result.get("error"):
+            return {"applied": False, "reason": (
+                "only feedback, stance and practice entities can be pinned"
+                if result["error"] == "not_eligible" else "entity not found")}
+        return {"applied": True, "pinned": pinned,
+                "note": "takes effect from the next conversation",
+                "tokens_used": result["tokens"], "budget": result["budget"]}
 
 
 def _source_ref() -> str:

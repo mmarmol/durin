@@ -1241,6 +1241,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memory/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The pages pinned into every prompt, with their cost and who pinned each */
+        get: operations["memory_pins"];
+        put?: never;
+        /** Pin a guidance page into every prompt, or unpin it */
+        post: operations["memory_set_pin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memory/search": {
         parameters: {
             query?: never;
@@ -4512,6 +4530,49 @@ export interface components {
          * @description No inputs — returns the full entity graph.
          */
         MemoryGraphQuery: Record<string, never>;
+        /** MemoryPin */
+        MemoryPin: {
+            /** Name */
+            name: string;
+            /** Owner */
+            owner: string;
+            /** Ref */
+            ref: string;
+            /** Tokens */
+            tokens: number;
+            /** Type */
+            type: string;
+        };
+        /**
+         * MemoryPinCommand
+         * @description A person's choice to pin a page into every prompt, or to take it out.
+         *
+         *     ``ref`` is a ``stance:`` / ``practice:`` / ``feedback:`` page. ``pinned``
+         *     false also keeps the nightly pass from pinning the page again.
+         */
+        MemoryPinCommand: {
+            /** Pinned */
+            pinned: boolean;
+            /** Ref */
+            ref: string;
+        };
+        /**
+         * MemoryPins
+         * @description Every pinned page and the token budget they share. ``over_budget`` is
+         *     true when the pages people pinned cost more than the budget on their own.
+         */
+        MemoryPins: {
+            /** Budget */
+            budget: number;
+            /** Over Budget */
+            over_budget: boolean;
+            /** Person Tokens */
+            person_tokens: number;
+            /** Pins */
+            pins: components["schemas"]["MemoryPin"][];
+            /** Tokens */
+            tokens: number;
+        };
         /**
          * MemoryResult
          * @description Carries a raw graph-api payload dict (escape hatch).
@@ -8599,6 +8660,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryResult"];
+                };
+            };
+        };
+    };
+    memory_pins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryPins"];
+                };
+            };
+        };
+    };
+    memory_set_pin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryPinCommand"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryPins"];
                 };
             };
         };

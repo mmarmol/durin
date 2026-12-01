@@ -29,7 +29,7 @@ from typing import Any
 
 from durin.service.principal import Principal, Scope
 from durin.service.registry import route
-from durin.service.types import Command, Query, Result
+from durin.service.types import Command, Query, Result, ServiceModel
 
 # ---------------------------------------------------------------------------
 # Telemetry directory resolver (injectable for tests via monkeypatch)
@@ -185,6 +185,35 @@ class MemoryDocumentQuery(Query):
 
 class MemoryForgetCommand(Command):
     uri: str
+
+
+class MemoryPinCommand(Command):
+    """A person's choice to pin a page into every prompt, or to take it out.
+
+    ``ref`` is a ``stance:`` / ``practice:`` / ``feedback:`` page. ``pinned``
+    false also keeps the nightly pass from pinning the page again."""
+
+    ref: str
+    pinned: bool
+
+
+class MemoryPin(ServiceModel):
+    ref: str
+    name: str
+    type: str
+    tokens: int
+    owner: str  # "person" | "auto"
+
+
+class MemoryPins(Result):
+    """Every pinned page and the token budget they share. ``over_budget`` is
+    true when the pages people pinned cost more than the budget on their own."""
+
+    budget: int
+    tokens: int
+    person_tokens: int
+    over_budget: bool
+    pins: list[MemoryPin]
 
 
 class MemoryDocumentForgetCommand(Command):
@@ -834,6 +863,52 @@ class MemoryService:
                                 details=details) from exc
         _record_person_decision(rec, cmd.ref_a, cmd.ref_b, cmd.action)
         return ResolveResult(ok=True, action=cmd.action, refs=out.refs)
+
+    @route(
+        "GET",
+        "/api/v1/memory/pins",
+        scope=Scope.MEMORY_READ.value,
+        response_model=MemoryPins,
+        summary="The pages pinned into every prompt, with their cost and who pinned each",
+    )
+    async def pins(self, principal: Principal) -> MemoryPins:
+        principal.require(Scope.MEMORY_READ)
+        from durin.memory.pins import pin_overview
+
+        return MemoryPins(**pin_overview(self._workspace_resolver()))
+
+    @route(
+        "POST",
+        "/api/v1/memory/pins",
+        scope=Scope.MEMORY_WRITE.value,
+        request_model=MemoryPinCommand,
+        response_model=MemoryPins,
+        summary="Pin a guidance page into every prompt, or unpin it",
+    )
+    async def set_pin(self, cmd: MemoryPinCommand, principal: Principal) -> MemoryPins:
+        principal.require(Scope.MEMORY_WRITE)
+        import asyncio
+
+        from durin.memory.pins import set_pin
+        from durin.service.types import ConflictError, NotFoundError, ValidationFailedError
+
+        # Git writes plus a walk of the guidance pages: off the event loop.
+        result = await asyncio.to_thread(
+            set_pin, self._workspace_resolver(), cmd.ref, cmd.pinned, source="webui")
+        error = result.get("error")
+        if error == "not_found":
+            raise NotFoundError(f"entity not found: {cmd.ref}")
+        if error == "not_eligible":
+            raise ValidationFailedError(
+                "only stance, practice and feedback pages can be pinned",
+                details={"ref": cmd.ref, "types": result["types"]})
+        if error == "over_budget":
+            raise ConflictError(
+                "the pages you pinned would not fit the always-on budget together; "
+                "unpin one first or raise the budget",
+                details={k: result[k] for k in ("tokens", "person_tokens", "budget")})
+        return MemoryPins(**{k: result[k] for k in
+                             ("budget", "tokens", "person_tokens", "over_budget", "pins")})
 
     # -- writes --------------------------------------------------------------
 

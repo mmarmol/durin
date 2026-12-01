@@ -6,6 +6,7 @@ import {
   fetchDreamDigest,
   fetchMemoryEntity,
   fetchMemoryEntry,
+  fetchMemoryPins,
   fetchMemorySession,
   fetchModelPicker,
   fetchSettings,
@@ -15,6 +16,7 @@ import {
   listSlashCommands,
   saveSkillFile,
   setApiReauthHandler,
+  setMemoryPin,
   startCodexLoopbackAuth,
   updateProviderSettings,
   updateSettings,
@@ -311,6 +313,66 @@ describe("webui API helpers", () => {
     expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe("Bearer fresh-token");
     expect(out?.messages?.[0]?.id).toBe("m1");
     setApiReauthHandler(null);
+  });
+
+  it("reads the pinned rules with a GET", async () => {
+    const overview = {
+      budget: 1500,
+      tokens: 93,
+      person_tokens: 93,
+      over_budget: false,
+      pins: [
+        { ref: "feedback:reply-language", name: "Reply language", type: "feedback", tokens: 93, owner: "person" },
+      ],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: async () => overview } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const out = await fetchMemoryPins("tok");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/memory/pins");
+    expect(init.method).toBeUndefined();
+    expect(init.headers.Authorization).toBe("Bearer tok");
+    expect(out).toEqual(overview);
+  });
+
+  it.each([true, false])("posts a pin change (pinned=%s) and returns the refreshed set", async (pinned) => {
+    const overview = { budget: 1500, tokens: 0, person_tokens: 0, over_budget: false, pins: [] };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: async () => overview } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const out = await setMemoryPin("tok", "feedback:reply-language", pinned);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/v1/memory/pins");
+    expect(init.method).toBe("POST");
+    expect(init.headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(init.body)).toEqual({ ref: "feedback:reply-language", pinned });
+    expect(out).toEqual(overview);
+  });
+
+  it("surfaces the budget numbers when a pin does not fit (409)", async () => {
+    const problem = {
+      detail: "the pages you pinned would not fit the always-on budget together",
+      details: { tokens: 400, person_tokens: 1200, budget: 1500 },
+    };
+    const response = { ok: false, status: 409, json: async () => problem };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ...response, clone: () => response } as unknown as Response),
+    );
+
+    await expect(setMemoryPin("tok", "practice:long-rule", true)).rejects.toMatchObject({
+      name: "ApiError",
+      status: 409,
+      details: { tokens: 400, person_tokens: 1200, budget: 1500 },
+    });
   });
 
   // Same defect class as webui-thread: these data fetchers used raw fetch() and

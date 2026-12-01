@@ -2192,6 +2192,10 @@ export interface MemoryEntityDetail {
     // Source documents this entity was distilled from (reference:<slug>).
     derived_from?: string[];
   } | null;
+  // Whether this page is in every prompt's pinned block and who put it there.
+  // Absent when there is no page. `eligible` is false for pages that are not
+  // guidance (only stance / practice / feedback pages can be pinned).
+  pin?: MemoryEntityPin;
   // Per-field provenance flattened into UI events: who/when/from-which
   // session each relation or attribute came from. `session_stem` + `turn`
   // are parsed from `source_ref` so the origin can be made clickable.
@@ -2242,6 +2246,57 @@ export async function fetchMemoryEntity(
   if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
   const envelope = await res.json();
   return (envelope.data ?? envelope) as MemoryEntityDetail;
+}
+
+/** Who put a page in the pinned block: a person on purpose, or the nightly
+ *  pass filling free budget. */
+export type MemoryPinOwner = "person" | "auto";
+
+export interface MemoryEntityPin {
+  eligible: boolean;
+  pinned: boolean;
+  owner: MemoryPinOwner | null;
+  tokens: number;
+}
+
+export interface MemoryPin {
+  ref: string;
+  name: string;
+  type: string;
+  tokens: number;
+  owner: MemoryPinOwner;
+}
+
+/** Every pinned page and the token budget they share. `over_budget` is true
+ *  when the person-owned pins alone cost more than the budget. */
+export interface MemoryPins {
+  budget: number;
+  tokens: number;
+  person_tokens: number;
+  over_budget: boolean;
+  pins: MemoryPin[];
+}
+
+/** GET /api/v1/memory/pins — the pinned set, person-owned pins first. */
+export async function fetchMemoryPins(
+  token: string,
+  base: string = "",
+): Promise<MemoryPins> {
+  return request<MemoryPins>(`${base}/api/v1/memory/pins`, token);
+}
+
+/** POST /api/v1/memory/pins — pin a guidance page or take it out; returns the
+ *  refreshed pinned set. `pinned: false` also keeps the nightly pass from
+ *  pinning the page again. Throws ApiError: 404 unknown ref, 422 not a
+ *  guidance page, 409 when the person-owned pins would not fit the budget
+ *  together (`details` carries `tokens`, `person_tokens`, `budget`). */
+export async function setMemoryPin(
+  token: string,
+  ref: string,
+  pinned: boolean,
+  base: string = "",
+): Promise<MemoryPins> {
+  return post<MemoryPins>(`${base}/api/v1/memory/pins`, token, { ref, pinned });
 }
 
 // Ingested reference documents (the "Library" shelf). Raw chunks live outside

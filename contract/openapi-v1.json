@@ -3937,6 +3937,96 @@
         "title": "MemoryGraphQuery",
         "type": "object"
       },
+      "MemoryPin": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "name",
+          "type",
+          "tokens",
+          "owner"
+        ],
+        "title": "MemoryPin",
+        "type": "object"
+      },
+      "MemoryPinCommand": {
+        "additionalProperties": false,
+        "description": "A person's choice to pin a page into every prompt, or to take it out.\n\n``ref`` is a ``stance:`` / ``practice:`` / ``feedback:`` page. ``pinned``\nfalse also keeps the nightly pass from pinning the page again.",
+        "properties": {
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "pinned"
+        ],
+        "title": "MemoryPinCommand",
+        "type": "object"
+      },
+      "MemoryPins": {
+        "description": "Every pinned page and the token budget they share. ``over_budget`` is\ntrue when the pages people pinned cost more than the budget on their own.",
+        "properties": {
+          "budget": {
+            "title": "Budget",
+            "type": "integer"
+          },
+          "over_budget": {
+            "title": "Over Budget",
+            "type": "boolean"
+          },
+          "person_tokens": {
+            "title": "Person Tokens",
+            "type": "integer"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryPin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "budget",
+          "tokens",
+          "person_tokens",
+          "over_budget",
+          "pins"
+        ],
+        "title": "MemoryPins",
+        "type": "object"
+      },
       "MemoryResult": {
         "description": "Carries a raw graph-api payload dict (escape hatch).",
         "properties": {
@@ -10800,6 +10890,52 @@
         },
         "summary": "Entity-centric memory as nodes + edges (entity browser)",
         "x-required-scope": "memory:read"
+      }
+    },
+    "/api/v1/memory/pins": {
+      "get": {
+        "operationId": "memory_pins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPins"
+                }
+              }
+            },
+            "description": "Success"
+          }
+        },
+        "summary": "The pages pinned into every prompt, with their cost and who pinned each",
+        "x-required-scope": "memory:read"
+      },
+      "post": {
+        "operationId": "memory_set_pin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryPinCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPins"
+                }
+              }
+            },
+            "description": "Success"
+          }
+        },
+        "summary": "Pin a guidance page into every prompt, or unpin it",
+        "x-required-scope": "memory:write"
       }
     },
     "/api/v1/memory/search": {

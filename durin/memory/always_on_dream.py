@@ -35,6 +35,7 @@ from typing import Any, Callable
 from loguru import logger
 
 from durin.memory.entity_page import EntityPage
+from durin.memory.pins import pin_entry, pin_owner
 from durin.memory.principal import _render_pinned_block, mark_always_on
 from durin.utils.helpers import estimate_text_tokens
 
@@ -162,6 +163,8 @@ def run_always_on_pass(
     # Pages of these types that are not candidates. One pinned by an earlier
     # run still has to lose its flag.
     excluded: list[tuple[str, EntityPage]] = []
+    person_pinned = 0
+    person_tokens = 0
     for t in types:
         d = root / t
         if not d.is_dir():
@@ -171,15 +174,25 @@ def run_always_on_pass(
             if page is None:
                 continue
             ref = f"{t}:{md.stem}"
+            # A person's choice is not this pass's to make: a page they
+            # pinned stays and is counted first, one they unpinned is left
+            # out, and neither flag is touched.
+            if pin_owner(page) == "person":
+                if page.attributes.get("always_on"):
+                    person_tokens += estimate_text_tokens(_render_pinned_block(page))
+                    person_pinned += 1
+                continue
             if _seeded_from_document(page):
                 excluded.append((ref, page))
                 continue
             rendered = _render_pinned_block(page)
             candidates.append((ref, page, rendered, estimate_text_tokens(rendered)))
 
-    if not candidates and not excluded:
+    if not candidates and not excluded and not person_pinned:
         return {"selected": 0, "pruned": 0, "oversized": 0, "dropped": 0,
-                "tokens": 0, "changed": 0}
+                "tokens": 0, "changed": 0, "person": 0, "over_budget": False}
+    # What people pinned comes out of the budget before the pass fills it.
+    auto_budget = max(0, token_budget - person_tokens)
 
     ranked = _rank(candidates, llm_invoke, model)
     dropped = len(candidates) - len(ranked)  # contradictions the judge omitted
@@ -194,7 +207,16 @@ def run_always_on_pass(
             return 0
         return 1 if page.attributes.get("always_on") else 2
 
-    ordered = sorted((r for r in ranked if r in by_ref), key=_group)  # stable
+    # Among the pass's own pins, the one pinned longest goes first, so when
+    # they stop fitting together — a merge made one of them larger — the last
+    # one in is the one that leaves. A page that absorbed a pinned rule keeps
+    # that rule's place in line.
+    def _order(ref: str) -> tuple[int, str]:
+        group = _group(ref)
+        entry = pin_entry(by_ref[ref][1]) if group == 1 else None
+        return group, str((entry or {}).get("extracted_at") or "")
+
+    ordered = sorted((r for r in ranked if r in by_ref), key=_order)  # stable
 
     selected: list[str] = []
     used = 0
@@ -206,7 +228,7 @@ def run_always_on_pass(
             continue
         # budget is a hard ceiling; 0 disables the pin (nothing fits). A later,
         # smaller item may still fit, so we skip (not break) on overflow.
-        if used + cost > token_budget:
+        if used + cost > auto_budget:
             continue
         selected.append(ref)
         used += cost
@@ -217,28 +239,30 @@ def run_always_on_pass(
         is_on = ref in selected_set
         if bool(page.attributes.get("always_on")) != is_on:
             try:
-                mark_always_on(workspace, ref, is_on, create=False)
+                written = mark_always_on(workspace, ref, is_on, create=False)
             except FileNotFoundError:
                 # Removed while the pass ran: there is nothing left to flag,
                 # and flagging it would bring it back as an empty page.
                 continue
-            changed += 1
+            changed += 1 if written else 0
 
     out = {
-        "selected": len(selected),
+        "selected": len(selected) + person_pinned,
+        "person": person_pinned,                # of those, pinned by a person
+        "over_budget": person_tokens > token_budget,
         "pruned": len(ranked) - len(selected),  # ranked but not pinned
         "oversized": oversized,                 # of those, above the per-rule ceiling
         "dropped": dropped,                     # dropped by the contradiction judge
-        "tokens": used,
+        "tokens": used + person_tokens,
         "changed": changed,
         "duration_ms": int((time.perf_counter() - t0) * 1000),
     }
     _emit("memory.dream.always_on", **out)
     logger.info(
-        "always_on dream: {} pinned ({} tok / {} budget), {} pruned "
+        "always_on dream: {} pinned, {} by a person ({} tok / {} budget), {} pruned "
         "({} over the per-rule ceiling), {} dropped (contradiction), "
         "{} flags changed",
-        out["selected"], out["tokens"], token_budget, out["pruned"],
+        out["selected"], person_pinned, out["tokens"], token_budget, out["pruned"],
         oversized, out["dropped"], changed,
     )
     return out

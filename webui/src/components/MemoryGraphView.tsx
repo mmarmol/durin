@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { DocumentsShelf } from "@/components/DocumentsShelf";
 import { useMemoryGraph } from "@/hooks/useMemoryGraph";
+import { useMemoryPins } from "@/hooks/useMemoryPins";
 import { useClient } from "@/providers/ClientProvider";
 import MarkdownTextRenderer from "@/components/MarkdownTextRenderer";
 import {
@@ -48,6 +49,7 @@ import {
 import { EntityMiniGraph } from "@/components/EntityMiniGraph";
 import { MemoryEntityCards } from "@/components/MemoryEntityCards";
 import { MemoryEntityTable } from "@/components/MemoryEntityTable";
+import { EntityPinControl, MemoryPinsOverview } from "@/components/MemoryPins";
 import { MemoryTypeFilter } from "@/components/MemoryTypeFilter";
 
 interface MemoryGraphViewProps {
@@ -375,6 +377,41 @@ export function MemoryGraphView(_props: MemoryGraphViewProps) {
     [data],
   );
 
+  // The pinned rules (guidance pages injected into every prompt). One state
+  // for the toolbar overview and the entity panel, so a change made from
+  // either shows in both.
+  const {
+    data: pins,
+    error: pinsError,
+    busy: pinBusy,
+    refresh: refreshPins,
+    setPin,
+  } = useMemoryPins(_props.active);
+
+  // Pin or unpin a page. The response is the refreshed pinned set; the open
+  // panel's own pin state is patched from it rather than refetching the
+  // entity, which would blank the panel mid-read.
+  const changePin = useCallback(
+    async (ref: string, pinned: boolean) => {
+      const next = await setPin(ref, pinned);
+      const row = next.pins.find((p) => p.ref === ref);
+      setDetail((cur) =>
+        cur && cur.ref === ref && cur.pin
+          ? {
+              ...cur,
+              pin: {
+                ...cur.pin,
+                pinned: row != null,
+                owner: row?.owner ?? null,
+                tokens: row?.tokens ?? cur.pin.tokens,
+              },
+            }
+          : cur,
+      );
+    },
+    [setPin],
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       <header className="flex shrink-0 items-center gap-2 border-b border-border/40 px-3 py-2">
@@ -504,6 +541,17 @@ export function MemoryGraphView(_props: MemoryGraphViewProps) {
             onShowAll={() => setHiddenTypes(new Set())}
             onHideAll={hideAllTypes}
             onSolo={soloType}
+          />
+          <MemoryPinsOverview
+            pins={pins}
+            loadError={pinsError}
+            busy={pinBusy}
+            onOpenChange={(open) => {
+              // The nightly pass changes the set too; reopen on fresh data.
+              if (open) void refreshPins();
+            }}
+            onUnpin={(ref) => changePin(ref, false)}
+            onOpenEntity={handleOpenEntity}
           />
           {view === "cards" ? (
             <label className="ml-auto flex items-center gap-1 text-muted-foreground">
@@ -641,6 +689,17 @@ export function MemoryGraphView(_props: MemoryGraphViewProps) {
                 <X className="h-3.5 w-3.5" />
               </Button>
             </header>
+
+            {/* Pin status + actions for a guidance page, above the tabs so
+                they stay visible whichever tab is open. */}
+            {detail?.pin?.eligible ? (
+              <EntityPinControl
+                key={detail.ref}
+                pin={detail.pin}
+                busy={pinBusy}
+                onChange={(pinned) => changePin(detail.ref, pinned)}
+              />
+            ) : null}
 
             <div className="flex shrink-0 flex-wrap gap-1 border-b border-border/30 px-2 py-1.5 text-[11px]">
               {isSessionSelected
