@@ -5,6 +5,51 @@ notes as a [GitHub Release](https://github.com/mmarmol/durin/releases).
 Entries are curated at release time from the merged pull requests since the
 previous tag — highlights first, then changes grouped by area.
 
+## 0.15.4 — 2026-12-01
+
+### Highlights
+
+- **You decide which rules go into every prompt.** The always-on guidance was
+  chosen only by the nightly pass. The memory page now has a "Pinned rules"
+  overview — every pinned rule, what it costs, who pinned it, and the tokens
+  used out of the budget — and each guidance page has its own Pin / Unpin
+  control. You can also ask the agent to always apply a rule, or to stop:
+  it records the pin as yours. What you pin is counted first and the nightly
+  pass never changes it; a rule you unpin is not pinned again by the pass. A
+  pin that would not fit next to your other pins is refused with the numbers
+  instead of something being dropped. A change takes effect in the next
+  conversation. (#766)
+- **A merge no longer takes a rule out of every prompt.** When the nightly
+  merge folded a pinned rule into a page that was not pinned, the rule's text
+  left the always-on guidance: the surviving page kept its own "off". The
+  pin now travels with the rule to the surviving page, for the nightly merge
+  and for one you decide in the review queue. 0.15.2 said a pinned rule left
+  only when removed, contradicted or grown too large; a merge was a fourth
+  way, and this closes it. (#766)
+
+### Changes
+
+#### Memory
+
+- When the rules the nightly pass pinned stop fitting the budget together —
+  a merge made one larger, or the budget was lowered — the one pinned most
+  recently is the one that leaves. (#766)
+- The agent pins or unpins only in a conversation with a person. A scheduled
+  job, a workflow, a sub-agent or the nightly pass asking for a pin is
+  refused; the page itself is still written. (#766)
+- A value named `always_on` that a model extracted from a conversation or a
+  document is never written to a page. (#766)
+- `memory.dream.always_on` reports `person` (rules pinned by a person, which
+  `selected` and `tokens` now include) and `over_budget`; the agent
+  recording a pin emits `memory.pin_set`. (#766)
+- With `always_on_token_budget` set to `0` the nightly pass pins nothing;
+  rules you pinned yourself stay. (#766)
+
+#### API
+
+- `GET /api/v1/memory/pins` and `POST /api/v1/memory/pins`; the entity detail
+  carries the page's `pin` state. (#766)
+
 ## 0.15.3 — 2026-12-01
 
 ### Highlights
