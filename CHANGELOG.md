@@ -5,6 +5,38 @@ notes as a [GitHub Release](https://github.com/mmarmol/durin/releases).
 Entries are curated at release time from the merged pull requests since the
 previous tag — highlights first, then changes grouped by area.
 
+## 0.15.3 — 2026-12-01
+
+### Highlights
+
+- **A procedure that comes back under another name counts as seen again.**
+  The nightly pass writes a skill for an uncovered procedure once it was seen
+  on two separate occasions, and it counted occasions by the working name
+  given to each sighting. That name is written afresh from the conversation
+  at hand, so the same procedure returned under a second name, every record
+  stayed at one occasion, and the queue of uncovered procedures grew while
+  the skill-writing step skipped night after night. Each newly flagged
+  procedure is now compared by content with the ones already flagged — would
+  one skill be the right home for both? — and a match is recorded as one
+  more occasion of the earlier one. An unclear or failed comparison leaves
+  the new record as it came. (#764)
+- **The skill-writing step gets turns for the work it is handed.** It had a
+  fixed budget of 8 turns, which two procedures used up before the run could
+  finish: the skills landed, but the run was not recorded as settled. The
+  budget now grows with the number of procedures handed over, and a long run
+  is trimmed to the memory model's context window. (#764)
+
+### Changes
+
+#### Skills
+
+- `memory.dream.skill_signals` reports `gaps_matched`: the proposed gaps
+  recognised as an already flagged one under another name. (#764)
+- The comparison covers gaps the nightly pass flags from a conversation.
+  A gap the agent logs during a conversation with `skill_observe` keeps the
+  name it was given. Records logged before this release are not compared
+  with each other retroactively. (#764)
+
 ## 0.15.2 — 2026-12-01
 
 ### Highlights
