@@ -1696,6 +1696,11 @@ class OpenAICompatProvider(LLMProvider):
             )
             kwargs["stream"] = True
             kwargs["stream_options"] = {"include_usage": True}
+            if tools and self._spec and self._spec.stream_tool_args_body:
+                # Under the request's own extra_body, so a configured value
+                # (the user's provider config included) still wins.
+                kwargs["extra_body"] = _deep_merge(
+                    dict(self._spec.stream_tool_args_body), kwargs.get("extra_body") or {})
             stream = await self._client.chat.completions.create(**kwargs)
             chunks: list[Any] = []
             stream_iter = stream.__aiter__()
