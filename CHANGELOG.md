@@ -5,6 +5,23 @@ notes as a [GitHub Release](https://github.com/mmarmol/durin/releases).
 Entries are curated at release time from the merged pull requests since the
 previous tag — highlights first, then changes grouped by area.
 
+## 0.15.5 — 2026-12-02
+
+### Highlights
+
+- **Long tool calls on the Z.ai Coding Plan no longer fail as stalled.** The
+  endpoint streams the model's reasoning but holds a tool call's arguments
+  until the call is complete, sending nothing meanwhile. When the model wrote
+  a long argument — a whole diagnosis passed to a tool — the silence outlasted
+  durin's 90-second stall watchdog, so the call failed on every retry and a
+  workflow aborted at the same step each time it was resumed. durin now asks
+  the endpoint to stream the arguments as they are written (`tool_stream`),
+  on every streamed request that offers tools. Measured on the live endpoint,
+  a 37,893-character argument then arrives in pieces never more than half a
+  second apart. Requests without tools or without streaming are unchanged,
+  and a provider `extra_body` you configure still overrides the default.
+  (#768)
+
 ## 0.15.4 — 2026-12-01
 
 ### Highlights
