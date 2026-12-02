@@ -82,6 +82,13 @@ class ProviderSpec:
     # and Groq's non-reasoning models reject any reasoning field.
     echo_reasoning: bool = True
 
+    # Request fields that make the endpoint stream a tool call's arguments as
+    # they are written, sent on a streamed request that offers tools. An
+    # endpoint that holds the arguments until the call is complete goes
+    # silent for as long as the model takes to write them, and a long
+    # argument (a whole document) outlasts the stream's idle watchdog.
+    stream_tool_args_body: tuple[tuple[str, Any], ...] = ()
+
     @property
     def label(self) -> str:
         return self.display_name or self.name.title()
@@ -332,6 +339,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         backend="openai_compat",
         default_api_base="https://api.z.ai/api/coding/paas/v4",
         thinking_style="thinking_type",
+        stream_tool_args_body=(("tool_stream", True),),
     ),
     # DashScope (通义): Qwen models, OpenAI-compatible endpoint
     ProviderSpec(

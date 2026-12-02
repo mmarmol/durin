@@ -328,6 +328,18 @@ providers without the watchdog the runner keeps the tighter finite default. An
 explicit `DURIN_LLM_TIMEOUT_S` overrides the flag-based default everywhere; `0`
 disables the cap.
 
+An endpoint that holds a tool call's arguments until the call is complete
+defeats the watchdog for a reason the watchdog cannot tell from a hang: the
+model streams its reasoning, then goes silent for as long as it takes to write
+the arguments, and a long one — a whole document passed to a write tool —
+outlasts the idle limit on every attempt. The Z.ai Coding Plan endpoint
+behaves this way unless the request carries `tool_stream: true`. A spec lists
+the fields that turn argument streaming on in `stream_tool_args_body`;
+`chat_stream` sends them on a streamed request that offers tools, under the
+request's own `extra_body`, so a provider's configured `extra_body` still
+overrides them. Non-streamed requests and requests without tools are left as
+they are.
+
 The idle watchdog itself has one exception: local endpoints (`is_local` specs,
 loopback/LAN addresses) disable it by default, because local backends emit
 nothing for minutes while evaluating a large prompt — stall detection would kill
