@@ -5,6 +5,41 @@ notes as a [GitHub Release](https://github.com/mmarmol/durin/releases).
 Entries are curated at release time from the merged pull requests since the
 previous tag — highlights first, then changes grouped by area.
 
+## 0.15.6 — 2026-12-11
+
+### Highlights
+
+- **A conversation about a rule no longer makes the rule longer.** Every
+  rule that goes into every prompt is paid on every message. The nightly pass
+  used to copy what a conversation said about a rule — the ticket it came
+  from, the date, the client, the reasoning — onto the rule itself, and all of
+  it was printed into every prompt: one rule went from 133 to 578 tokens in a
+  night, and pinning it was then refused for the budget. Now the history of an
+  occasion stays on the page about the event or the ticket, and a rule that
+  already states itself gets nothing added. (#774)
+- **The dream proposes a shorter wording of each pinned rule, and you
+  decide.** Rules only ever grew: a merge, the agent, or a learning appends to
+  them. Each night durin asks the memory model, once per version of each
+  pinned rule, for the shortest text that keeps every instruction, and lists
+  it on the **Pending** page next to the rule as it is today, with what each
+  costs per message. Accept, and the rule becomes exactly that text — yours,
+  so no later night rewrites it; the room it frees goes to other rules.
+  Reject, and that version is not proposed again. Turn it off with
+  `memory.dream.rule_proposals_enabled`. (#774)
+- **A refused pin shows you what to choose from.** When a rule you ask the
+  agent to pin does not fit next to the ones you pinned, the agent now shows
+  you your pinned rules with what each costs and asks which one to take out,
+  instead of asking you to remove "something". (#774)
+
+### Changes
+
+- **Memory:** on a case-insensitive disk (macOS), the nightly pass could match
+  an entity under a name that differed only in case from its page, and the
+  whole conversation's extraction then failed on every run. It now matches the
+  exact page. The dream's summary line says when the rules you pinned exceed
+  the budget by themselves. (#774)
+- **Dependencies:** filelock 4.3.0, lxml-html-clean 0.4.7. (#770, #771)
+
 ## 0.15.5 — 2026-12-02
 
 ### Highlights
