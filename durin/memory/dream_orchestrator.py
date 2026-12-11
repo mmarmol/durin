@@ -256,7 +256,7 @@ def run_full_dream(
                 "memory_dream: extract(sessions={} entities={} {}ms yielded={}) "
                 "derived_from(links={} sessions={} {}ms) "
                 "skills(touched={} {}ms) refine(merged={} kept={} {}ms) "
-                "always_on(pinned={} {}tok {}ms)",
+                "always_on(pinned={} {}tok {}ms{})",
                 ex["sessions"], ex["entities"], ex.get("duration_ms", 0),
                 ex.get("yielded", False),
                 df.get("links", 0), df.get("sessions", 0), df.get("duration_ms", 0),
@@ -264,6 +264,9 @@ def run_full_dream(
                 sk.get("duration_ms", 0), len(rf.get("merged", [])),
                 len(rf.get("kept_separate", [])), rf.get("duration_ms", 0),
                 ao.get("selected", 0), ao.get("tokens", 0), ao.get("duration_ms", 0),
+                # The person's own pins no longer fit: said in the run's
+                # summary, not only in telemetry.
+                " over_budget" if ao.get("over_budget") else "",
             )
         except Exception as exc:  # noqa: BLE001 — recorded, re-raised after teardown
             logger.exception("memory_dream consolidation failed")

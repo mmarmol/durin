@@ -118,6 +118,8 @@ def test_a_pin_that_does_not_fit_with_the_persons_other_pins_is_refused(tmp_path
     out = set_pin(tmp_path, "stance:b", True, source="webui", token_budget=budget)
 
     assert out["error"] == "over_budget" and out["budget"] == budget
+    assert out["person_pins"] == [
+        {"ref": "stance:a", "name": "stance:a", "tokens": _cost(tmp_path, "stance:a")}]
     assert list_always_on(tmp_path) == ["stance:a"]
     assert "always_on" not in _page(tmp_path, "stance:b").attributes
     # Taking one out makes room for the other.
@@ -384,8 +386,12 @@ def test_the_agent_is_told_why_a_pin_was_not_applied(tmp_path, monkeypatch):
                                     body="Guidance B, stated at much greater length " * 4,
                                     pinned=True))
     assert full["pin"]["applied"] is False and "budget" in full["pin"]["reason"]
+    # The person is asked to choose one to take out, so the agent gets the
+    # list to show them: every rule they pinned, named, with what it costs.
+    assert full["pin"]["pinned_by_person"] == [
+        {"ref": "stance:a", "name": "A", "tokens": _cost(tmp_path, "stance:a")}]
 
-    wrong = asyncio.run(tool.execute(ref="topic:billing", name="Billing", body="x", pinned=True))
+    wrong =asyncio.run(tool.execute(ref="topic:billing", name="Billing", body="x", pinned=True))
     assert wrong["pin"]["applied"] is False and "feedback" in wrong["pin"]["reason"]
 
 
