@@ -13,6 +13,7 @@ cursor) is a thin follow-on layer.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -408,7 +409,11 @@ def _page_exists(workspace: Path, ref: str) -> bool:
     type_, _, slug = ref.partition(":")
     if not type_ or not slug:
         return False
-    return (Path(workspace) / "memory" / "entities" / type_ / f"{slug}.md").is_file()
+    path = Path(workspace) / "memory" / "entities" / type_ / f"{slug}.md"
+    # The exact name, not only is_file(): a case-insensitive disk (macOS)
+    # reports "Acme.md" for a page stored as "acme.md", but the writer reads
+    # pages from git by their exact path, so that ref has no page to update.
+    return path.is_file() and path.name in os.listdir(path.parent)
 
 
 def _resolve_existing_ref(
