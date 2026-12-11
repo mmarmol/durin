@@ -26,6 +26,7 @@ def stubbed_passes(monkeypatch):
     import durin.memory.dream_passes as dream_passes
     import durin.memory.model_resolve as model_resolve
     import durin.memory.relation_hygiene as relation_hygiene
+    import durin.memory.rule_proposals as rule_proposals
     import durin.workflow.workflow_improve_dream as workflow_improve_dream
 
     monkeypatch.setattr(dream_passes, "dream_vector_index", lambda ws, cfg: None)
@@ -74,6 +75,12 @@ def stubbed_passes(monkeypatch):
         always_on_dream,
         "run_always_on_pass",
         _mk_stub(calls, "always_on", {"selected": 0, "tokens": 0}),
+    )
+    monkeypatch.setattr(
+        rule_proposals,
+        "run_rule_proposals_pass",
+        _mk_stub(calls, "rule_proposals", {"pinned": 0, "asked": 0, "proposed": 0,
+                                           "dropped": 0, "pending": 0, "duration_ms": 0}),
     )
     monkeypatch.setattr(
         workflow_improve_dream,
@@ -126,6 +133,7 @@ def test_full_dream_order_summary_and_progress(stubbed_passes, tmp_path):
         "refine",
         "relations",
         "always_on",
+        "rule_proposals",
         "workflow_improve",
         "curate",
         "suggest",
@@ -139,6 +147,17 @@ def test_full_dream_order_summary_and_progress(stubbed_passes, tmp_path):
     }
     assert events[0] == {"kind": "run_started"}
     assert events[-1] == {"kind": "run_finished", "ok": True}
+
+
+def test_rule_proposals_follow_their_setting(stubbed_passes, tmp_path):
+    from durin.memory.dream_orchestrator import run_full_dream
+
+    cfg = _cfg()
+    cfg.memory.dream.rule_proposals_enabled = False
+    run_full_dream(cfg, tmp_path)
+
+    assert "always_on" in stubbed_passes
+    assert "rule_proposals" not in stubbed_passes
 
 
 def test_the_session_summary_pass_is_sized_by_the_memory_model(stubbed_passes, tmp_path, monkeypatch):

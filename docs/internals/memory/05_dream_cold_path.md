@@ -1058,7 +1058,8 @@ be left out — and records it as a **proposal**. The rule is not changed.
   records the version as looked at.
 - **Store.** `memory/.rule_proposals.json` (`proposals`, `checked`,
   `rejected`), every read-modify-write under a cross-process lock, since the
-  pass, the API and the CLI all change it. A proposal whose rule changed or is
+  pass (in the dream worker, or a manual `durin memory dream`) and the
+  gateway's accept / reject routes change it. A proposal whose rule changed or is
   no longer pinned is dropped at the next run.
 - **A person decides.** Proposals are listed in Pending (`rule_proposal`
   source) and at `GET /api/v1/memory/rule-proposals`. Accepting
