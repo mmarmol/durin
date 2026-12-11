@@ -1722,7 +1722,16 @@
       "automation_run": "Otomatisasi",
       "workflow_run": "Run workflow",
       "flagged_pair": "Pasangan memori",
-      "skill_suggestion": "Saran skill"
+      "skill_suggestion": "Saran skill",
+      "rule_proposal": "Aturan tersemat yang lebih ringkas"
+    },
+    "ruleProposal": {
+      "intro": "Dream mengusulkan rumusan yang lebih ringkas untuk aturan ini, yang ikut di setiap pesan. Menerima menjadikan aturan persis teks yang diusulkan.",
+      "current": "Saat ini, di setiap pesan",
+      "proposed": "Usulan",
+      "tokens": "{{before}} → {{after}} token per pesan",
+      "rejectHint": "Menolak mempertahankan aturan; versi ini tidak diusulkan lagi",
+      "stale": "Aturan berubah sejak usulan ini dibuat. Dream berikutnya melihatnya sebagaimana adanya sekarang."
     },
     "notice": {
       "resumed": "Run dilanjutkan.",

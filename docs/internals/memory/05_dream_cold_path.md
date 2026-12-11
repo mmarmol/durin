@@ -136,7 +136,8 @@ flowchart TD
         RF["6. refine: alias-overlap candidates to judge_pair to auto-merge (gated by auto_absorb.enabled)"]
         REL["7. relations: canonicalise the edge vocabulary"]
         AO["8. always_on: rank feedback entities, fit token budget, flip flags"]
-        EX --> DF --> SS --> DOC --> SK --> RF --> REL --> AO
+        RP["9. rule proposals: a shorter version of each pinned rule, for a person"]
+        EX --> DF --> SS --> DOC --> SK --> RF --> REL --> AO --> RP
     end
 
     CRON --> EX
@@ -160,6 +161,7 @@ flowchart TD
 The pass entry points live in `durin/memory/dream_passes.py`
 (`run_extract_pass`, `run_derived_from_pass`, `run_skill_extract_pass`,
 `run_refine_pass`), `durin/memory/always_on_dream.py` (`run_always_on_pass`),
+`durin/memory/rule_proposals.py` (`run_rule_proposals_pass`),
 `durin/memory/distill_dream.py` (the document passes), and
 `durin/memory/relation_hygiene.py` (`run_consolidate_relations_pass`).
 Each pass reads from `<workspace>/sessions/*.jsonl` or from `memory/entities/`,
@@ -231,7 +233,13 @@ skill-extract passes also do — and calls
    dropping prose blobs and nested dicts). Each attribute becomes a
    `FieldPatch(kind="attribute", author="dream", source_ref=...)` applied via
    `memory_writer.write_entity(..., create=True)`. A deleted entity is honored
-   (`is_deleted`) and never re-created.
+   (`is_deleted`) and never re-created. A rule page (`stance:`, `practice:`,
+   `feedback:` — `RULE_TYPES`) is never mined, and no model is called for it:
+   a rule is its text, written by the agent and by Stage 4, and what a
+   conversation adds about it — the ticket it came from, the date, what is
+   still pending — is the history of the occasion, which belongs on the event
+   or artifact page about it. A pinned rule renders every attribute into every
+   prompt, so mining one would grow the cost of every turn with that history.
 5. **Stage 2 (discover, when `discover=True`).** `discover_entities` makes one
    LLM call over the *same* piece for durable identity-class facts (identity,
    roles, relationships, commitments, life events — ephemeral chatter and
@@ -251,7 +259,11 @@ skill-extract passes also do — and calls
    body as whichever source happened to be processed last).
    The prompt requests all four components from the source turns only; none are
    invented. The proposal also includes a `turn` field: the turn number where
-   the entity's durable fact first appears. Each patch written by `discover_entities`
+   the entity's durable fact first appears. A proposal that lands on an
+   existing rule page whose body already states the rule loses its attributes
+   (its aliases, relations and significance still apply); a rule page the pass
+   creates keeps them, since there they may carry the rule itself next to a
+   one-line body ("at most 7 nodes"). Each patch written by `discover_entities`
    carries a `source_ref` of `[[sessions/<stem>.md#turn-N]]` using that turn
    number, falling back to the piece-end marker when the proposal omits `turn`,
    so provenance points to the turn the fact came from rather than the end of
@@ -930,8 +942,10 @@ a lower rank in the writer — reports whether its write landed, so a refused
 one is not counted as a change. A person's pins are not subject to the
 per-rule ceiling or to the pass's fit: `set_pin` refuses a pin when the pages
 people pinned would no longer fit the budget together, and if they grow past
-it afterwards they all stay, the pass pins nothing of its own, and the event
-carries `over_budget`. With `token_budget` 0 the pass pins nothing; pages a
+it afterwards they all stay, the pass pins nothing of its own, the event
+carries `over_budget`, and the run's summary line says so. A refused pin
+returns the person's pins with what each costs (`person_pins`), so the agent
+shows the person the list to choose from rather than asking blind. With `token_budget` 0 the pass pins nothing; pages a
 person pinned stay.
 
 An attribute named `always_on` that a model extracted from a conversation or
@@ -1022,6 +1036,45 @@ even past the per-document cap. There are two sources, preferred in order:
   is granular, so it is shown *only* once documents fall past the cap — where
   naming the subject-space prevents dead knowledge and breadth-ranking
   self-cleans; below the cap the per-document list already covers everything.
+
+### Pass 5b — rule proposals: shorter pinned rules, for a person
+
+`run_rule_proposals_pass(workspace, *, llm_invoke, model, max_seconds)`
+(`durin/memory/rule_proposals.py`) runs right after Pass 5 when
+`memory.dream.rule_proposals_enabled` is on. Nothing in the write paths
+shortens a rule: a merge appends the absorbed page's body, the agent appends
+what a person adds in conversation, and a learning written over a person's
+text becomes an append. Every pinned rule is paid on every turn, so the pass
+asks a model for the shortest text that keeps every instruction — the
+attributes that are part of the rule folded in, the history of how it came to
+be left out — and records it as a **proposal**. The rule is not changed.
+
+- **Once per version.** A rule's version is a hash of exactly what the prompt
+  carries for it. Each version is sent to the model once (the store's
+  `checked` map); a rule below `MIN_RULE_TOKENS` is not sent at all, and a
+  call that fails leaves the version to the next run. A proposal is kept only
+  when it saves at least `MIN_SAVED_TOKENS` and keeps at most `MAX_KEPT_RATIO`
+  of the cost; a model that answers `KEEP`, or whose answer was cut off,
+  records the version as looked at.
+- **Store.** `memory/.rule_proposals.json` (`proposals`, `checked`,
+  `rejected`), every read-modify-write under a cross-process lock, since the
+  pass, the API and the CLI all change it. A proposal whose rule changed or is
+  no longer pinned is dropped at the next run.
+- **A person decides.** Proposals are listed in Pending (`rule_proposal`
+  source) and at `GET /api/v1/memory/rule-proposals`. Accepting
+  (`accept_proposal`) refuses a proposal whose rule changed since, and
+  otherwise writes as `user`: the proposed text replaces the body and every
+  attribute but the pin flag is removed (`attribute_unset` patches), so the
+  rule renders exactly the approved text; then Pass 5 refits the pass's own
+  pins into the freed budget. Rejecting records the version, which is not
+  proposed again; the rule changing is what brings a new proposal.
+- **Why the accepted text is the person's.** Field precedence is
+  user > dream > agent, so no later pass replaces the approved text: a dream
+  `body_replace` over it becomes an append, which makes a new, longer version,
+  which gets its own proposal. An approved text written as `dream` would be
+  overwritten silently by the next learning.
+
+The pass emits `memory.dream.rule_proposals` and logs one summary line.
 
 ### Writes, provenance, and git history
 
@@ -1115,6 +1168,7 @@ cross-process lock `SessionManager` uses for that session's sidecar.
 | `rename_entity` / `collect_ref_rewrites` / `check_new_key` | `durin/memory/entity_rename.py` | Key change with every reference redirected in one commit; the reference rewrite shared with the merge; the key-availability check. |
 | `run_rereview` | `durin/memory/pair_rereview.py` | Re-judge the Inbox and the kept-separate pairs with the investigating judge and apply / flag its resolutions. |
 | `run_always_on_pass` | `durin/memory/always_on_dream.py` | Pinned-guidance curation: rank feedback entities, fit budget, flip `always_on` flags. |
+| `run_rule_proposals_pass` / `accept_proposal` / `reject_proposal` | `durin/memory/rule_proposals.py` | Propose a shorter version of each pinned rule; a person accepts (the rule becomes that text, as `user`) or rejects (that version is not proposed again). |
 | `ReactiveDreamGate` | `durin/memory/dream_passes.py` | In-process lock + throttle for the reactive triggers. |
 | `get_extract_cursor` / `set_extract_cursor` | `durin/memory/extract_runner.py` | Read / advance the per-session cursor (top-level key, legacy fallback). |
 | `EntityAbsorption.find_candidates` / `.absorb` | `durin/memory/absorption.py` | Alias-overlap candidate discovery; deterministic merge via three-file CAS commit. |
@@ -1153,6 +1207,7 @@ All knobs live under `memory.dream.*` in `durin/config/schema.py`
 | `memory.dream.max_rss_mb` | `0` | RSS cap for the worker's process tree; the supervisor's watchdog terminates the tree above it. 0 = a fraction of total RAM. |
 | `memory.dream.min_available_mb` | `1024` | Skip spawning a reactive dream while available system memory is below this. 0 disables the gate. |
 | `memory.dream.always_on_token_budget` | `1500` | Token ceiling for the always-on pin. 0 disables the pin. |
+| `memory.dream.rule_proposals_enabled` | `true` | Run Pass 5b: propose a shorter version of each pinned rule, one model call per new version, for a person to accept or reject. |
 | `memory.dream.auto_absorb.enabled` | `true` | ON by default; the refine pass auto-merges judged duplicates (recoverable via git revert + tombstone). |
 | `memory.dream.auto_absorb.confidence_threshold` | `95` | LLM-judge confidence floor (0–100) for an auto-merge. |
 | `memory.dream.auto_absorb.semantic_distance_threshold` | `0.30` | Embedding L2² distance below which a same-type entity is a semantic dedup candidate (refine + discovery); ≈ cosine 0.85; lower = stricter — the judge still decides the merge. |
@@ -1234,13 +1289,14 @@ on the default provider (see `docs/internals/providers.md`).
   durable run store, so a busy refine pass that floods the telemetry read window
   cannot make the "Last run" card vanish.
 
-  **The dream's decisions** — when memory pairs or skill suggestions wait, a
-  line above the summary counts them ("3 dream decisions are waiting in
-  Pending") and opens the Pending page scrolled to the memory pairs, or to the
-  skill suggestions when no pair waits. The count is read from
-  `GET /api/v1/memory/flagged-pairs` and `GET /api/v1/skills/suggestions` when
-  the page opens and again when a run finishes. Pending lists both kinds from
-  `GET /api/v1/pending`, each with its own card:
+  **The dream's decisions** — when memory pairs, skill suggestions or rule
+  proposals wait, a line above the summary counts them ("3 dream decisions are
+  waiting in Pending") and opens the Pending page scrolled to the memory pairs,
+  else the skill suggestions, else the rule proposals. The count is read from
+  `GET /api/v1/memory/flagged-pairs`, `GET /api/v1/skills/suggestions` and
+  `GET /api/v1/memory/rule-proposals` when the page opens and again when a run
+  finishes. Pending lists the three kinds from `GET /api/v1/pending`, each with
+  its own card:
 
   - *Flagged memory pairs* — pairs the dream could not settle on its own
     (stored in `memory/.flagged_pairs.json`). Each card (`FlaggedPairCard`)
@@ -1267,6 +1323,14 @@ on the default provider (see `docs/internals/providers.md`).
     rejecting writes an expiring tombstone. Fuse (merging manual skills) is out
     of scope for this path; it remains available only in the auto-curation pass.
     See the skills internals doc for the full flow and tombstone semantics.
+
+  - *Shorter pinned rules* — proposals from Pass 5b. Each card
+    (`RuleProposalCard`) shows the rule as every prompt carries it today, the
+    proposed text, and the cost per message before and after. Accept
+    (`POST /api/v1/memory/rule-proposals/{id}/accept`, `memory:write`) makes
+    the rule exactly the proposed text and answers the refreshed pin overview;
+    a proposal whose rule changed since answers 409 and is dropped. Reject
+    (`…/reject`) keeps the rule and does not propose that version again.
 - **Telemetry** — every pass emits best-effort `memory.dream.*` and
   `memory.absorb.*` events (defined in `durin/telemetry/schema.py`). The dream
   runs outside the agent loop, so the cron and reactive triggers bind their own

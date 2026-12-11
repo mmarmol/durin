@@ -1784,6 +1784,24 @@ class GatewayMemoryTrimEvent(TypedDict):
     released: bool
 
 
+class MemoryDreamRuleProposalsEvent(TypedDict):
+    """The nightly pass looked for shorter versions of the pinned rules.
+
+    ``asked`` is how many rules were sent to the model (only a rule whose
+    current version had not been looked at, nor rejected by a person);
+    ``proposed`` how many of those got a proposal that saves enough;
+    ``dropped`` how many earlier proposals were dropped because their rule
+    changed or is no longer pinned; ``pending`` how many wait on a person.
+    """
+
+    pinned: int
+    asked: int
+    proposed: int
+    dropped: int
+    pending: int
+    duration_ms: int
+
+
 class MemoryDreamAlwaysOnEvent(TypedDict):
     """The always_on distillation pass curated the pinned guidance set.
 
@@ -2301,6 +2319,7 @@ EVENTS: dict[str, type] = {
     "gateway.memory": GatewayMemoryEvent,
     "gateway.memory.trimmed": GatewayMemoryTrimEvent,
     "memory.dream.always_on": MemoryDreamAlwaysOnEvent,
+    "memory.dream.rule_proposals": MemoryDreamRuleProposalsEvent,
     "memory.dream.flagged": MemoryDreamFlaggedEvent,
     "memory.dream.parse_failure": MemoryDreamParseFailureEvent,
     "aux.invoke_failure": AuxInvokeFailureEvent,

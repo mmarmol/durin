@@ -2299,6 +2299,52 @@ export async function setMemoryPin(
   return post<MemoryPins>(`${base}/api/v1/memory/pins`, token, { ref, pinned });
 }
 
+/** A shorter version of a pinned rule the dream proposed: `current` is the
+ *  rule as every prompt carries it, `proposed` the text it would become. */
+export type RuleProposal = components["schemas"]["RuleProposal"];
+
+/** GET /api/v1/memory/rule-proposals — the proposals waiting on a person. */
+export async function fetchRuleProposals(
+  token: string,
+  base: string = "",
+): Promise<RuleProposal[]> {
+  const res = await request<{ proposals: RuleProposal[] }>(
+    `${base}/api/v1/memory/rule-proposals`,
+    token,
+  );
+  return res.proposals;
+}
+
+/** POST /api/v1/memory/rule-proposals/{id}/accept — the pinned rule becomes
+ *  the proposed text; returns the refreshed pinned set. Throws ApiError: 404
+ *  unknown proposal, 409 when the rule changed since it was proposed (the
+ *  proposal is dropped then). */
+export async function acceptRuleProposal(
+  token: string,
+  id: string,
+  base: string = "",
+): Promise<MemoryPins> {
+  return post<MemoryPins>(
+    `${base}/api/v1/memory/rule-proposals/${encodeURIComponent(id)}/accept`,
+    token,
+    {},
+  );
+}
+
+/** POST /api/v1/memory/rule-proposals/{id}/reject — drop the proposal; this
+ *  version of the rule is not proposed again. */
+export async function rejectRuleProposal(
+  token: string,
+  id: string,
+  base: string = "",
+): Promise<{ ok: boolean; ref: string }> {
+  return post<{ ok: boolean; ref: string }>(
+    `${base}/api/v1/memory/rule-proposals/${encodeURIComponent(id)}/reject`,
+    token,
+    {},
+  );
+}
+
 // Ingested reference documents (the "Library" shelf). Raw chunks live outside
 // default recall; these read-only surfaces let the memory page browse them.
 export interface ReferenceDocumentSummary {

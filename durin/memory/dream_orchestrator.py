@@ -235,6 +235,16 @@ def run_full_dream(
             ao = run_always_on_pass(
                 workspace, model=model,
                 token_budget=config.memory.dream.always_on_token_budget)
+            # Pinned rules only grow on their own: propose a shorter version
+            # of each, for a person to accept. Nothing is rewritten here.
+            if config.memory.dream.rule_proposals_enabled:
+                from durin.memory.rule_proposals import run_rule_proposals_pass
+                rp = run_rule_proposals_pass(workspace, model=model, max_seconds=max_s)
+                logger.info(
+                    "memory_dream: rule_proposals(pinned={} asked={} proposed={} "
+                    "dropped={} pending={} {}ms)",
+                    rp["pinned"], rp["asked"], rp["proposed"], rp["dropped"],
+                    rp["pending"], rp["duration_ms"])
             # Workflow self-improvement: every workflow is observed. Its
             # improvement_mode decides what a proposal becomes — 'manual' (the
             # default) records it for a person, 'auto' applies it.

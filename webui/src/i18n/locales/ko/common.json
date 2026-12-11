@@ -1722,7 +1722,16 @@
       "automation_run": "자동화",
       "workflow_run": "워크플로 실행",
       "flagged_pair": "메모리 쌍",
-      "skill_suggestion": "스킬 제안"
+      "skill_suggestion": "스킬 제안",
+      "rule_proposal": "더 짧아진 고정 규칙"
+    },
+    "ruleProposal": {
+      "intro": "Dream이 이 규칙을 더 짧게 표현하는 안을 제안합니다. 이 규칙은 모든 메시지에 포함됩니다. 수락하면 규칙이 제안된 문구 그대로 바뀝니다.",
+      "current": "현재 (모든 메시지에 포함)",
+      "proposed": "제안",
+      "tokens": "메시지당 {{before}} → {{after}} 토큰",
+      "rejectHint": "거절하면 규칙은 그대로 유지되고 이 버전은 다시 제안되지 않습니다",
+      "stale": "제안 이후 규칙이 바뀌었습니다. 다음 dream이 현재 상태를 기준으로 다시 봅니다."
     },
     "notice": {
       "resumed": "실행을 재개했습니다.",

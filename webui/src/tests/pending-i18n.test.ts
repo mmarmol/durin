@@ -22,6 +22,7 @@ describe("pending i18n", () => {
       "workflow_run",
       "flagged_pair",
       "skill_suggestion",
+      "rule_proposal",
     ]);
   });
 });

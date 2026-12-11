@@ -18,6 +18,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     resolveFlaggedPair: vi.fn(),
     acceptSkillSuggestion: vi.fn(),
     rejectSkillSuggestion: vi.fn(),
+    acceptRuleProposal: vi.fn(),
+    rejectRuleProposal: vi.fn(),
     answerAutomationRun: vi.fn(),
     stopAutomationRun: vi.fn(),
   };
@@ -90,6 +92,18 @@ const SUGGESTION = item("skill_suggestion", "sug1", {
   created_at: "2026-09-26T10:00:00+00:00",
 });
 
+const RULE = item("rule_proposal", "rp1", {
+  id: "rp1",
+  ref: "feedback:drafts-stay-internal",
+  name: "Drafts stay internal",
+  owner: "person",
+  current: "### Drafts stay internal (feedback)\nstrengthened_ticket: #4711\nNever post public replies.",
+  proposed: "Never post public replies; drafts stay internal until approved.",
+  tokens_before: 287,
+  tokens_after: 96,
+  created_at: "2026-09-26T10:00:00+00:00",
+});
+
 function list(items: Item[], errors: api.PendingList["errors"] = []): api.PendingList {
   return { items, count: items.length, errors };
 }
@@ -110,7 +124,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("PendingView", () => {
   it("groups every item under its source, in a fixed order", async () => {
     vi.mocked(api.listPending).mockResolvedValue(
-      list([SUGGESTION, WORKFLOW, APPROVAL, PAIR, AUTOMATION, QUARANTINE]),
+      list([RULE, SUGGESTION, WORKFLOW, APPROVAL, PAIR, AUTOMATION, QUARANTINE]),
     );
 
     render(wrap(<PendingView />));
@@ -123,6 +137,7 @@ describe("PendingView", () => {
       "Workflow runs · 1",
       "Memory pairs · 1",
       "Skill suggestions · 1",
+      "Shorter pinned rules · 1",
     ]);
     const approvals = screen.getByRole("region", { name: "Approvals" });
     expect(within(approvals).getByText("install skill 'mailer' from github:acme/mailer")).toBeInTheDocument();
@@ -224,6 +239,46 @@ describe("PendingView", () => {
 
     expect(api.acceptSkillSuggestion).toHaveBeenCalledWith("tok", "sug1");
     await waitFor(() => expect(api.listPending).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows a proposed shorter rule next to the current one, and accepts it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listPending)
+      .mockResolvedValueOnce(list([RULE]))
+      .mockResolvedValueOnce(list([]));
+    vi.mocked(api.acceptRuleProposal).mockResolvedValue({
+      budget: 1500, tokens: 96, person_tokens: 96, over_budget: false, pins: [],
+    });
+
+    render(wrap(<PendingView />));
+    const section = await screen.findByRole("region", { name: "Shorter pinned rules" });
+    expect(within(section).getByText("287 → 96 tokens per message")).toBeInTheDocument();
+    expect(within(section).getByText(/strengthened_ticket: #4711/)).toBeInTheDocument();
+    expect(
+      within(section).getByText("Never post public replies; drafts stay internal until approved."),
+    ).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Accept" }));
+
+    expect(api.acceptRuleProposal).toHaveBeenCalledWith("tok", "rp1");
+    await waitFor(() => expect(api.listPending).toHaveBeenCalledTimes(2));
+  });
+
+  it("rejects a proposed rule, and explains one whose rule changed", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.listPending).mockResolvedValue(list([RULE]));
+    vi.mocked(api.rejectRuleProposal).mockResolvedValue({ ok: true, ref: "feedback:drafts-stay-internal" });
+    vi.mocked(api.acceptRuleProposal).mockRejectedValue(
+      new api.ApiError(409, "the rule changed since this proposal was made"),
+    );
+
+    render(wrap(<PendingView />));
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The rule changed since this was proposed.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Reject" }));
+    expect(api.rejectRuleProposal).toHaveBeenCalledWith("tok", "rp1");
   });
 
   it("sends a skill import to its triage in Skills", async () => {

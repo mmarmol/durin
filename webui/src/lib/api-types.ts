@@ -1259,6 +1259,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memory/rule-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shorter versions of the pinned rules the dream proposed, for a person to decide */
+        get: operations["memory_rule_proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memory/rule-proposals/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a proposal: the pinned rule becomes the proposed text */
+        post: operations["memory_accept_rule_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memory/rule-proposals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a proposal: this version of the rule is not proposed again */
+        post: operations["memory_reject_rule_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memory/search": {
         parameters: {
             query?: never;
@@ -1608,7 +1659,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Everything waiting on a person: approval requests, skill imports in quarantine, paused automation runs, workflow runs waiting for input (not an automation's), memory pairs the dream flagged, and skill suggestions. Each source shows with the read scope of its own listing route; admin covers them all. */
+        /** Everything waiting on a person: approval requests, skill imports in quarantine, paused automation runs, workflow runs waiting for input (not an automation's), memory pairs the dream flagged, skill suggestions, and shorter versions of pinned rules the dream proposed. Each source shows with the read scope of its own listing route; admin covers them all. */
         get: operations["pending_list"];
         put?: never;
         post?: never;
@@ -5493,6 +5544,63 @@ export interface components {
             ok: boolean;
         };
         /**
+         * RuleProposal
+         * @description A shorter version of a pinned rule the dream proposed. ``current`` is
+         *     the rule as every prompt carries it today; ``proposed`` the text it would
+         *     become, alone — accepting removes the rule's attributes.
+         */
+        RuleProposal: {
+            /**
+             * Created At
+             * @default null
+             */
+            created_at: string | null;
+            /** Current */
+            current: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Owner */
+            owner: string;
+            /** Proposed */
+            proposed: string;
+            /** Ref */
+            ref: string;
+            /** Tokens After */
+            tokens_after: number;
+            /** Tokens Before */
+            tokens_before: number;
+        };
+        /**
+         * RuleProposalCommand
+         * @description Accept or reject one proposal; ``id`` comes from the path.
+         */
+        RuleProposalCommand: {
+            /** Id */
+            id: string;
+        };
+        /** RuleProposalRejected */
+        RuleProposalRejected: {
+            /** Ok */
+            ok: boolean;
+            /** Ref */
+            ref: string;
+        };
+        /**
+         * RuleProposals
+         * @description The proposals waiting on a person, oldest first.
+         */
+        RuleProposals: {
+            /** Proposals */
+            proposals: components["schemas"]["RuleProposal"][];
+        };
+        /**
+         * RuleProposalsQuery
+         * @description No inputs.
+         */
+        RuleProposalsQuery: Record<string, never>;
+        /**
          * RuntimeStatusQuery
          * @description No inputs — one aggregate snapshot.
          */
@@ -8704,6 +8812,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryPins"];
+                };
+            };
+        };
+    };
+    memory_rule_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleProposalsQuery"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleProposals"];
+                };
+            };
+        };
+    };
+    memory_accept_rule_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleProposalCommand"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryPins"];
+                };
+            };
+        };
+    };
+    memory_reject_rule_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleProposalCommand"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleProposalRejected"];
                 };
             };
         };

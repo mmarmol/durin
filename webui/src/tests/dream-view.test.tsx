@@ -19,6 +19,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     resolveFlaggedPair: vi.fn(),
     listQuarantine: vi.fn(),
     fetchSkillSuggestions: vi.fn(),
+    fetchRuleProposals: vi.fn(),
     acceptSkillSuggestion: vi.fn(),
     rejectSkillSuggestion: vi.fn(),
   };
@@ -61,6 +62,7 @@ beforeEach(() => {
   vi.mocked(api.resolveFlaggedPair).mockReset();
   vi.mocked(api.listQuarantine).mockReset();
   vi.mocked(api.fetchSkillSuggestions).mockReset();
+  vi.mocked(api.fetchRuleProposals).mockReset();
   vi.mocked(api.acceptSkillSuggestion).mockReset();
   vi.mocked(api.rejectSkillSuggestion).mockReset();
 
@@ -68,6 +70,7 @@ beforeEach(() => {
   vi.mocked(api.fetchFlaggedPairs).mockResolvedValue([]);
   vi.mocked(api.listQuarantine).mockResolvedValue([]);
   vi.mocked(api.fetchSkillSuggestions).mockResolvedValue([]);
+  vi.mocked(api.fetchRuleProposals).mockResolvedValue([]);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -443,6 +446,21 @@ describe("DreamView — the dream's decisions live in Pending", () => {
     await user.click(await screen.findByRole("button", { name: "1 dream decision is waiting in Pending" }));
 
     expect(onOpenPending).toHaveBeenCalledWith("skill_suggestion");
+  });
+
+  it("counts a proposed shorter rule and opens Pending at it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.fetchRuleProposals).mockResolvedValue([{
+      id: "rp1", ref: "feedback:drafts-stay-internal", name: "Drafts stay internal",
+      owner: "person", current: "long", proposed: "short", tokens_before: 287,
+      tokens_after: 96, created_at: null,
+    }]);
+    const onOpenPending = vi.fn();
+
+    render(wrap(<DreamView onOpenPending={onOpenPending} />));
+    await user.click(await screen.findByRole("button", { name: "1 dream decision is waiting in Pending" }));
+
+    expect(onOpenPending).toHaveBeenCalledWith("rule_proposal");
   });
 
   it("says nothing when no dream decision waits, and a skill import is not one", async () => {
