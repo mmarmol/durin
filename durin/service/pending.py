@@ -1,6 +1,6 @@
 """PendingService — everything that waits on a person, in one list.
 
-``GET /api/v1/pending`` merges six sources. Each is read through its own
+``GET /api/v1/pending`` merges seven sources. Each is read through its own
 listing function, the one behind its own route, which stays the source of
 truth; this route only aggregates:
 
@@ -21,6 +21,8 @@ truth; this route only aggregates:
   (``service.memory.flagged_pair_list``).
 * ``skill_suggestion`` — curation suggestions for manual skills
   (``service.skills.suggestion_list``).
+* ``rule_proposal`` — shorter versions of pinned rules the dream proposed
+  (``service.memory.rule_proposal_list``).
 
 Each item is ``{source, id, kind, title, summary, created_at, resolve, data}``.
 ``data`` is the source's own record in the shape its own route returns, so a
@@ -56,7 +58,7 @@ from durin.service.types import ForbiddenError, Query, Result
 # their sections read in.
 SOURCE_ORDER: tuple[str, ...] = (
     "approval", "skill_quarantine", "automation_run", "workflow_run",
-    "flagged_pair", "skill_suggestion",
+    "flagged_pair", "skill_suggestion", "rule_proposal",
 )
 
 # Every source but approvals, with the listing route of its own whose scope
@@ -68,6 +70,7 @@ SOURCE_ROUTES: dict[str, tuple[str, Scope]] = {
     "workflow_run": ("/api/v1/workflows/runs", Scope.WORKFLOWS_READ),
     "flagged_pair": ("/api/v1/memory/flagged-pairs", Scope.MEMORY_READ),
     "skill_suggestion": ("/api/v1/skills/suggestions", Scope.SKILLS_READ),
+    "rule_proposal": ("/api/v1/memory/rule-proposals", Scope.MEMORY_READ),
 }
 
 # The scopes an approval request can be read with, one per kind family.
@@ -319,6 +322,28 @@ def _skill_suggestion_items(workspace: Path) -> list[PendingItem]:
     return items
 
 
+def _rule_proposal_items(workspace: Path) -> list[PendingItem]:
+    from durin.service.memory import rule_proposal_list
+
+    items: list[PendingItem] = []
+    for rec in rule_proposal_list(workspace):
+        base = f"/api/v1/memory/rule-proposals/{_seg(rec.id)}"
+        items.append(PendingItem(
+            source="rule_proposal",
+            id=rec.id,
+            kind="rule_condense",
+            title=rec.name,
+            summary=_cap(rec.proposed),
+            created_at=rec.created_at,
+            resolve=PendingResolve(form="rule_proposal_review", actions=[
+                PendingAction(name="accept", method="POST", path=f"{base}/accept"),
+                PendingAction(name="reject", method="POST", path=f"{base}/reject"),
+            ]),
+            data=rec.model_dump(),
+        ))
+    return items
+
+
 def _newest_first_key(item: PendingItem) -> tuple[float, int]:
     try:
         stamp = datetime.fromisoformat(item.created_at or "")
@@ -343,6 +368,7 @@ def collect_pending(workspace: Path, principal: Principal) -> PendingResult:
         "workflow_run": lambda: _workflow_run_items(workspace),
         "flagged_pair": lambda: _flagged_pair_items(workspace),
         "skill_suggestion": lambda: _skill_suggestion_items(workspace),
+        "rule_proposal": lambda: _rule_proposal_items(workspace),
     }
     items: list[PendingItem] = []
     errors: list[PendingSourceError] = []
@@ -385,7 +411,8 @@ class PendingService:
         summary=(
             "Everything waiting on a person: approval requests, skill imports in "
             "quarantine, paused automation runs, workflow runs waiting for input (not "
-            "an automation's), memory pairs the dream flagged, and skill suggestions. "
+            "an automation's), memory pairs the dream flagged, skill suggestions, and "
+            "shorter versions of pinned rules the dream proposed. "
             "Each source shows with the read scope of its own listing route; admin "
             "covers them all."
         ),

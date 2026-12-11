@@ -25,7 +25,7 @@ Three ideas underpin the observability design:
 
 **Events are the only window into runtime behavior.** The memory subsystem is a background service — no TUI, no blocking calls visible to the user. An operator learns what happened by querying the telemetry log after the fact.
 
-**Hot-path and cold-path emit separately.** Each `memory_search` call emits a top-level `memory.recall` event and one sub-event per pipeline stage (vector, lexical, RRF, rerank). The extract, derived_from, session-summary and refine dream passes emit `memory.dream.start` / `memory.dream.end` pairs; the skill-extract and always-on passes emit their own named events (`memory.dream.skill_extract`, `memory.dream.always_on`) with no start/end envelope. This separation lets dashboards attribute latency or failure to the specific stage that caused it.
+**Hot-path and cold-path emit separately.** Each `memory_search` call emits a top-level `memory.recall` event and one sub-event per pipeline stage (vector, lexical, RRF, rerank). The extract, derived_from, session-summary and refine dream passes emit `memory.dream.start` / `memory.dream.end` pairs; the skill-extract, always-on and rule-proposals passes emit their own named events (`memory.dream.skill_extract`, `memory.dream.always_on`, `memory.dream.rule_proposals`) with no start/end envelope. This separation lets dashboards attribute latency or failure to the specific stage that caused it.
 
 **The catalog is authoritative; this document annotates.** `EVENTS` in `schema.py` is the exhaustive list. This document explains the fields and usage patterns that need explanation; a new event shipping without a section here is expected, not drift — consult `schema.py` for the complete set.
 
@@ -60,6 +60,7 @@ flowchart TD
         DS --> SK[memory.dream.skill_extract\nskill-extract pass, no start/end]
         SK --> SK2[memory.dream.skill_signals]
         DS --> AO[memory.dream.always_on\nalways-on pass, no start/end]
+        DS --> RP[memory.dream.rule_proposals\nrule-proposals pass, no start/end]
         DS --> TH[memory.dream.throttled\nif reactive gate skips]
         DS --> MX[memory.dream.max_seconds_reached\nif cap hit]
     end
@@ -139,6 +140,7 @@ Four dream passes are wrapped with a `memory.dream.start` / `memory.dream.end` p
 
 - **Skill-extract** — emits `memory.dream.skill_extract` (`skills_touched`, `gaps_closed`, `gaps_waiting` — open gaps seen on too few occasions to be handed over — `gaps_given_up` — gaps closed after the pass left them unauthored three times — `gaps_covered` — gaps closed because an installed skill already covers them — optional `duration_ms`; `skipped` when the pass made no model call: `"no_gaps"` with no gap over the bar, `"unchanged"` when its request matched the last completed run's; otherwise `stop_reason`: the agent runner's stop reason (`completed`, `error` for a provider failure, `max_iterations`, among others) or `exception` when the run raised — so a failed run reads apart from one that found nothing) and `memory.dream.skill_signals` (`proposed`, `logged`, optional `skills` list).
 - **Always-on** — emits `memory.dream.always_on` (`selected`, `person`, `over_budget`, `pruned`, `oversized`, `dropped`, `tokens`, `changed`, `duration_ms`). `selected` and `tokens` include the pages a person pinned, `person` is how many those are, and `over_budget` says they cost more than the budget by themselves. The agent recording a person's pin emits `memory.pin_set` (`ref`, `pinned`, `applied`, `error`). `oversized` counts the pruned pages that cost more than the per-rule ceiling. `changed` is the number of pages whose `always_on` flag the run set or cleared; it is 0 on a run over pages whose content did not change.
+- **Rule proposals** — emits `memory.dream.rule_proposals` (`pinned`, `asked`, `proposed`, `dropped`, `pending`, `duration_ms`). `asked` counts the pinned rules sent to the model — only a version not looked at before and not rejected by a person, so a quiet night asks nothing; `proposed` the proposals that saved enough to keep; `dropped` the earlier proposals whose rule changed or left the pin; `pending` what waits on a person.
 
 Additional dream events:
 

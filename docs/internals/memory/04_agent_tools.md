@@ -254,7 +254,10 @@ its source and is owned by the person from then on (see the always_on pass in
 [05_dream_cold_path.md](05_dream_cold_path.md)). The result says when it does
 not fit the budget or the type cannot be pinned, and that a pin takes effect
 from the next conversation, because the pinned block is rendered once per
-session.
+session. A pin refused for the budget carries `pinned_by_person` — every rule
+the person pinned, with its `ref`, `name` and `tokens` — and the reason tells
+the agent to show that list and ask which one to take out: the person can only
+choose from rules they are shown.
 
 **Return:**
 
@@ -268,6 +271,15 @@ With `pinned`:
 {"ref": "feedback:reply-language", "committed": true,
  "pin": {"applied": true, "pinned": true, "note": "takes effect from the next conversation",
          "tokens_used": 412, "budget": 1500}}
+```
+
+Refused for the budget:
+
+```json
+{"ref": "feedback:no-stack-details", "committed": true,
+ "pin": {"applied": false,
+         "reason": "it costs 133 tokens and the pages already pinned by a person take 1410 of the 1500 budget; show the user the pinned rules below, with what each costs, and ask which one to take out",
+         "pinned_by_person": [{"ref": "feedback:reply-language", "name": "Reply language", "tokens": 236}]}}
 ```
 
 `committed` is true when a commit was written and false when the call changed

@@ -1722,7 +1722,16 @@
       "automation_run": "Automations",
       "workflow_run": "Workflow runs",
       "flagged_pair": "Memory pairs",
-      "skill_suggestion": "Skill suggestions"
+      "skill_suggestion": "Skill suggestions",
+      "rule_proposal": "Shorter pinned rules"
+    },
+    "ruleProposal": {
+      "intro": "The dream proposes a shorter wording for this rule, which goes into every message. Accepting makes the rule exactly the proposed text.",
+      "current": "Today, in every message",
+      "proposed": "Proposed",
+      "tokens": "{{before}} → {{after}} tokens per message",
+      "rejectHint": "Rejecting keeps the rule; this version is not proposed again",
+      "stale": "The rule changed since this was proposed. The next dream looks at it as it is now."
     },
     "notice": {
       "resumed": "Run resumed.",

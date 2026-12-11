@@ -260,7 +260,7 @@ def _compose_entity_commit_message(
     ``upsert <ref>`` lines (the absorb path keeps its own richer format).
     """
     n_rel = sum(1 for p in patches if p.kind == "relation")
-    n_attr = sum(1 for p in patches if p.kind == "attribute")
+    n_attr = sum(1 for p in patches if p.kind in ("attribute", "attribute_unset"))
     n_alias = sum(1 for p in patches if p.kind == "alias")
     n_src = sum(1 for p in patches if p.kind == "derived_from")
     has_body = any(
@@ -297,6 +297,8 @@ def _compose_entity_commit_message(
             body_lines.append(f"relation → {v.get('to', '?')} ({v.get('type', '?')})")
         elif p.kind == "attribute":
             body_lines.append(f"attribute {p.key}")
+        elif p.kind == "attribute_unset":
+            body_lines.append(f"attribute {p.key} removed")
         elif p.kind == "alias":
             body_lines.append(f"alias {p.value}")
         elif p.kind == "derived_from":
@@ -346,11 +348,13 @@ def write_entity(
 
     # Where a page is shown is not a fact about its subject. The pin flag is
     # written only by a curation write — the always-on pass or a person's
-    # choice — so an attribute named after it that a model extracted from a
-    # conversation or a document is dropped here, whichever pass proposed it.
+    # choice — so a patch that sets or removes an attribute of that name
+    # outside one (a model extracted it from a conversation or a document, or
+    # a rewrite clears a page's attributes) is dropped here, whoever sent it.
     if not curation:
         patches = [p for p in patches
-                   if not (p.kind == "attribute" and p.key == _PIN_KEY)]
+                   if not (p.kind in ("attribute", "attribute_unset")
+                           and p.key == _PIN_KEY)]
 
     # Resolve field-level author once (the ambient scope is stable per call).
     for patch in patches:

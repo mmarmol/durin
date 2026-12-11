@@ -5948,6 +5948,124 @@
         "title": "RevokeTokenResult",
         "type": "object"
       },
+      "RuleProposal": {
+        "description": "A shorter version of a pinned rule the dream proposed. ``current`` is\nthe rule as every prompt carries it today; ``proposed`` the text it would\nbecome, alone \u2014 accepting removes the rule's attributes.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          },
+          "current": {
+            "title": "Current",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "proposed": {
+            "title": "Proposed",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "tokens_after": {
+            "title": "Tokens After",
+            "type": "integer"
+          },
+          "tokens_before": {
+            "title": "Tokens Before",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "name",
+          "owner",
+          "current",
+          "proposed",
+          "tokens_before",
+          "tokens_after"
+        ],
+        "title": "RuleProposal",
+        "type": "object"
+      },
+      "RuleProposalCommand": {
+        "additionalProperties": false,
+        "description": "Accept or reject one proposal; ``id`` comes from the path.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "RuleProposalCommand",
+        "type": "object"
+      },
+      "RuleProposalRejected": {
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "ref"
+        ],
+        "title": "RuleProposalRejected",
+        "type": "object"
+      },
+      "RuleProposals": {
+        "description": "The proposals waiting on a person, oldest first.",
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/RuleProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "title": "RuleProposals",
+        "type": "object"
+      },
+      "RuleProposalsQuery": {
+        "additionalProperties": false,
+        "description": "No inputs.",
+        "properties": {},
+        "title": "RuleProposalsQuery",
+        "type": "object"
+      },
       "RuntimeStatusQuery": {
         "additionalProperties": false,
         "description": "No inputs \u2014 one aggregate snapshot.",
@@ -10938,6 +11056,93 @@
         "x-required-scope": "memory:write"
       }
     },
+    "/api/v1/memory/rule-proposals": {
+      "get": {
+        "operationId": "memory_rule_proposals",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleProposalsQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleProposals"
+                }
+              }
+            },
+            "description": "Success"
+          }
+        },
+        "summary": "Shorter versions of the pinned rules the dream proposed, for a person to decide",
+        "x-required-scope": "memory:read"
+      }
+    },
+    "/api/v1/memory/rule-proposals/{id}/accept": {
+      "post": {
+        "operationId": "memory_accept_rule_proposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleProposalCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPins"
+                }
+              }
+            },
+            "description": "Success"
+          }
+        },
+        "summary": "Accept a proposal: the pinned rule becomes the proposed text",
+        "x-required-scope": "memory:write"
+      }
+    },
+    "/api/v1/memory/rule-proposals/{id}/reject": {
+      "post": {
+        "operationId": "memory_reject_rule_proposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleProposalCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleProposalRejected"
+                }
+              }
+            },
+            "description": "Success"
+          }
+        },
+        "summary": "Reject a proposal: this version of the rule is not proposed again",
+        "x-required-scope": "memory:write"
+      }
+    },
     "/api/v1/memory/search": {
       "get": {
         "operationId": "memory_search",
@@ -11597,7 +11802,7 @@
             "description": "Success"
           }
         },
-        "summary": "Everything waiting on a person: approval requests, skill imports in quarantine, paused automation runs, workflow runs waiting for input (not an automation's), memory pairs the dream flagged, and skill suggestions. Each source shows with the read scope of its own listing route; admin covers them all.",
+        "summary": "Everything waiting on a person: approval requests, skill imports in quarantine, paused automation runs, workflow runs waiting for input (not an automation's), memory pairs the dream flagged, skill suggestions, and shorter versions of pinned rules the dream proposed. Each source shows with the read scope of its own listing route; admin covers them all.",
         "x-required-scope": "admin"
       }
     },

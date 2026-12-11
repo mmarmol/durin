@@ -167,11 +167,15 @@ def set_pin(workspace: Path, ref: str, pinned: bool, *, source: str,
         return {"error": "not_found"}
     if pinned:
         cost = pin_cost(page)
-        others = sum(pin_cost(p) for r, p in _pages(workspace)
-                     if r != ref and p.attributes.get(PIN_KEY) and pin_owner(p) == "person")
+        # The person's other pins, named: a refusal asks them to take one
+        # out, and they can only choose from a list they are shown.
+        person_pins = [{"ref": r, "name": p.name, "tokens": pin_cost(p)}
+                       for r, p in _pages(workspace)
+                       if r != ref and p.attributes.get(PIN_KEY) and pin_owner(p) == "person"]
+        others = sum(p["tokens"] for p in person_pins)
         if cost + others > budget:
             return {"error": "over_budget", "tokens": cost, "person_tokens": others,
-                    "budget": budget}
+                    "budget": budget, "person_pins": person_pins}
     try:
         # A curation write: the choice says where the page is shown, not what
         # it says, so the page keeps its date and its author.

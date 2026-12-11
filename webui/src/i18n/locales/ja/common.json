@@ -1722,7 +1722,16 @@
       "automation_run": "自動化",
       "workflow_run": "Workflow の実行",
       "flagged_pair": "メモリのペア",
-      "skill_suggestion": "スキルの提案"
+      "skill_suggestion": "スキルの提案",
+      "rule_proposal": "短くした固定ルール"
+    },
+    "ruleProposal": {
+      "intro": "Dream がこのルールのより短い表現を提案しています。このルールはすべてのメッセージに含まれます。承認するとルールは提案された文面そのものになります。",
+      "current": "現在（すべてのメッセージに含まれる）",
+      "proposed": "提案",
+      "tokens": "メッセージごとに {{before}} → {{after}} トークン",
+      "rejectHint": "却下するとルールはそのまま残り、この版は再提案されません",
+      "stale": "提案後にルールが変更されました。次回の dream で現在の内容をもとに見直します。"
     },
     "notice": {
       "resumed": "実行を再開しました。",

@@ -104,6 +104,7 @@ flowchart TD
         D_REFINE["6. Refine\nalias-overlap · absorb-judge · EntityAbsorption"]
         D_REL["7. Relations\ncanonicalise edge vocabulary"]
         D_ALWAYS["8. always_on\nrank feedback entities · token budget\npinned context every turn"]
+        D_RULES["9. Rule proposals\nshorter pinned rules · a person decides"]
     end
 
     AGENT_WRITE --> MW
@@ -138,7 +139,7 @@ flowchart TD
     D_SKILL --> D_REFINE
     D_REFINE -->|"absorb"| ARCHIVE
     D_REFINE --> D_REL
-    D_REL --> D_ALWAYS
+    D_REL --> D_ALWAYS --> D_RULES
 
     style STORAGE fill:#1a1a2e,color:#e0e0e0
     style INDICES fill:#162032,color:#e0e0e0
@@ -301,6 +302,9 @@ session close) run only the extract pass, throttled by `ReactiveDreamGate`.
    and a merge carries the pin to the surviving page.
    Only the flag changes; no entities are ever deleted by this pass. The principal
    resolver injects always_on entities into the pinned context on every agent turn.
+   Right after it, the **rule proposals** pass (`rule_proposals.run_rule_proposals_pass`)
+   asks a model once per version of each pinned rule for a shorter text that keeps every
+   instruction, and lists it in Pending; the rule changes only when a person accepts.
 
 The daily cron runs more passes than the core five above: a
 **session-summary** pass after derived_from (a summary for every conversation
@@ -390,6 +394,7 @@ For deeper coverage of individual subsystems, see the sibling docs:
 | `memory.dream.min_seconds_between_runs` | `300` | Throttle window for reactive triggers; 0 disables. |
 | `memory.dream.max_seconds_per_run` | `3600` | Wall-clock cap in seconds for each of the extract, refine and skill-review passes; a pass yields at the cap and resumes on the next run; 0 = unbounded. |
 | `memory.dream.always_on_token_budget` | `1500` | Token ceiling for always-on pinned guidance; 0 disables the pin. |
+| `memory.dream.rule_proposals_enabled` | `true` | Propose a shorter version of each pinned rule nightly, for a person to accept or reject in Pending. |
 | `memory.dream.auto_absorb.enabled` | `true` | ON by default; the refine pass auto-merges judged duplicates (recoverable via git revert + tombstone). Use `durin memory absorb-suggest` and `durin memory absorb` for manual control. |
 | `memory.dream.auto_absorb.confidence_threshold` | `95` | LLM judge confidence floor (0–100) for auto-merge. |
 | `memory.dream.auto_absorb.semantic_distance_threshold` | `0.30` | L2² distance below which an embedding-near entity becomes a dedup candidate (refine + discovery); the judge decides the merge, so a looser value trades judge calls for better duplicate recall. |

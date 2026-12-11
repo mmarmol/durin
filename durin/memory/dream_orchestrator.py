@@ -235,6 +235,16 @@ def run_full_dream(
             ao = run_always_on_pass(
                 workspace, model=model,
                 token_budget=config.memory.dream.always_on_token_budget)
+            # Pinned rules only grow on their own: propose a shorter version
+            # of each, for a person to accept. Nothing is rewritten here.
+            if config.memory.dream.rule_proposals_enabled:
+                from durin.memory.rule_proposals import run_rule_proposals_pass
+                rp = run_rule_proposals_pass(workspace, model=model, max_seconds=max_s)
+                logger.info(
+                    "memory_dream: rule_proposals(pinned={} asked={} proposed={} "
+                    "dropped={} pending={} {}ms)",
+                    rp["pinned"], rp["asked"], rp["proposed"], rp["dropped"],
+                    rp["pending"], rp["duration_ms"])
             # Workflow self-improvement: every workflow is observed. Its
             # improvement_mode decides what a proposal becomes — 'manual' (the
             # default) records it for a person, 'auto' applies it.
@@ -256,7 +266,7 @@ def run_full_dream(
                 "memory_dream: extract(sessions={} entities={} {}ms yielded={}) "
                 "derived_from(links={} sessions={} {}ms) "
                 "skills(touched={} {}ms) refine(merged={} kept={} {}ms) "
-                "always_on(pinned={} {}tok {}ms)",
+                "always_on(pinned={} {}tok {}ms{})",
                 ex["sessions"], ex["entities"], ex.get("duration_ms", 0),
                 ex.get("yielded", False),
                 df.get("links", 0), df.get("sessions", 0), df.get("duration_ms", 0),
@@ -264,6 +274,9 @@ def run_full_dream(
                 sk.get("duration_ms", 0), len(rf.get("merged", [])),
                 len(rf.get("kept_separate", [])), rf.get("duration_ms", 0),
                 ao.get("selected", 0), ao.get("tokens", 0), ao.get("duration_ms", 0),
+                # The person's own pins no longer fit: said in the run's
+                # summary, not only in telemetry.
+                " over_budget" if ao.get("over_budget") else "",
             )
         except Exception as exc:  # noqa: BLE001 — recorded, re-raised after teardown
             logger.exception("memory_dream consolidation failed")

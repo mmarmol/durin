@@ -418,6 +418,12 @@ class MemoryDreamConfig(Base):
         description="Token budget for the always-on guidance pin distilled from feedback and injected into every prompt; 0 disables the pin",
     )
 
+    rule_proposals_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("ruleProposalsEnabled", "rule_proposals_enabled"),
+        description="Nightly: propose a shorter version of each pinned rule (one model call per new version of a rule), for a person to accept or reject; nothing changes until a person accepts",
+    )
+
     auto_absorb: "AutoAbsorbConfig" = Field(
         default_factory=lambda: AutoAbsorbConfig(),
         validation_alias=AliasChoices("autoAbsorb", "auto_absorb"),

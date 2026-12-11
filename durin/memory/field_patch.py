@@ -36,8 +36,8 @@ def normalize_relation_type(rtype: Any) -> str:
     return _REL_TYPE_NONWORD.sub("_", str(rtype or "").lower()).strip("_")
 
 PatchKind = Literal[
-    "attribute", "relation", "alias", "body_append", "body_replace",
-    "body_if_absent", "derived_from",
+    "attribute", "attribute_unset", "relation", "alias", "body_append",
+    "body_replace", "body_if_absent", "derived_from",
 ]
 
 
@@ -95,6 +95,22 @@ def apply_field_patch(page: EntityPage, patch: FieldPatch) -> bool:
             return False
         page.attributes[patch.key] = patch.value
         prov.setdefault("attributes", {})[patch.key] = entry
+        page.provenance = prov
+        return True
+
+    if patch.kind == "attribute_unset":
+        # Take an attribute off the page, with its provenance entry. Only a
+        # writer that would win the field may remove it, as for a write: the
+        # dream cannot remove what a person set.
+        if patch.key is None:
+            raise ValueError("attribute_unset patch needs a key")
+        if patch.key not in page.attributes:
+            return False
+        existing = (prov.get("attributes") or {}).get(patch.key)
+        if not incoming_wins(existing=existing, incoming=entry):
+            return False
+        del page.attributes[patch.key]
+        (prov.get("attributes") or {}).pop(patch.key, None)
         page.provenance = prov
         return True
 

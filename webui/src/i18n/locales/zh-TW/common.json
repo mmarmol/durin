@@ -1722,7 +1722,16 @@
       "automation_run": "自動化",
       "workflow_run": "工作流程執行",
       "flagged_pair": "記憶配對",
-      "skill_suggestion": "技能建議"
+      "skill_suggestion": "技能建議",
+      "rule_proposal": "更精簡的固定規則"
+    },
+    "ruleProposal": {
+      "intro": "Dream 為這條規則提出了更精簡的寫法，這條規則會出現在每則訊息中。接受後，規則將完全變為提議的文字。",
+      "current": "目前（每則訊息中）",
+      "proposed": "提議",
+      "tokens": "每則訊息 {{before}} → {{after}} 個 token",
+      "rejectHint": "拒絕會保留該規則；此版本不會再被提議",
+      "stale": "提出後規則已變更。下一次 dream 會依目前內容重新檢視。"
     },
     "notice": {
       "resumed": "已繼續執行。",

@@ -520,7 +520,7 @@ read once per interval, not twice.
 
 The page (`PendingView`) lists the items grouped by source, in a fixed order:
 approval requests, skill imports, automation runs, workflow runs, memory
-pairs, skill suggestions. It re-reads the list on the same cadence while open,
+pairs, skill suggestions, shorter pinned rules. It re-reads the list on the same cadence while open,
 so an item resolved elsewhere (a chat, the CLI, a channel reply) leaves it.
 Each item renders with the card its own section uses, fed the record the route
 returns for it (`item.data`), and resolves through that section's routes:
@@ -534,6 +534,11 @@ returns for it (`item.data`), and resolves through that section's routes:
   same form a run's detail shows), plus a link to the run in Workflows;
 - a flagged memory pair — `FlaggedPairCard`, with the drawer for either page;
 - a skill suggestion — `SkillSuggestionCard`;
+- a shorter pinned rule the dream proposed — `RuleProposalCard`: the rule as
+  every prompt carries it today above the proposed text, the cost per message
+  before and after, and Accept / Reject through
+  `POST /api/v1/memory/rule-proposals/{id}/accept|reject`. A proposal whose
+  rule changed since is refused (409) with its own message and leaves the list;
 - a skill import in quarantine — `QuarantineCard`, whose review button opens
   that import's triage in Skills (a deep link, `SkillsView`'s
   `initialTriage`): approving walks the install gate (confirm, override,
@@ -605,6 +610,9 @@ person's. Both read and write through `GET` / `POST /api/v1/memory/pins`
 (`MemoryService`), share one state (`useMemoryPins`), and say that a change
 applies from the next conversation. A pin that would not fit next to the
 person's other pins is refused by the API with the numbers, shown inline.
+The nightly pass proposes shorter versions of the pinned rules; they are
+decided on the Pending page, and the Dream page counts them among the dream's
+decisions waiting there.
 
 
 **Related mini-graph.** The entity detail panel's Info tab carries a

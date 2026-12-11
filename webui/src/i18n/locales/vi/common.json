@@ -1722,7 +1722,16 @@
       "automation_run": "Tự động hóa",
       "workflow_run": "Lượt chạy quy trình",
       "flagged_pair": "Cặp bộ nhớ",
-      "skill_suggestion": "Đề xuất skill"
+      "skill_suggestion": "Đề xuất skill",
+      "rule_proposal": "Quy tắc ghim ngắn gọn hơn"
+    },
+    "ruleProposal": {
+      "intro": "Dream đề xuất cách diễn đạt ngắn hơn cho quy tắc này, vốn có trong mọi tin nhắn. Chấp nhận sẽ thay quy tắc bằng đúng văn bản được đề xuất.",
+      "current": "Hiện tại, trong mọi tin nhắn",
+      "proposed": "Đề xuất",
+      "tokens": "{{before}} → {{after}} token mỗi tin nhắn",
+      "rejectHint": "Từ chối giữ nguyên quy tắc; phiên bản này sẽ không được đề xuất lại",
+      "stale": "Quy tắc đã thay đổi kể từ khi đề xuất này được tạo. Lần dream tiếp theo sẽ xem lại nó như hiện tại."
     },
     "notice": {
       "resumed": "Đã tiếp tục lượt chạy.",

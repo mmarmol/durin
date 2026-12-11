@@ -96,3 +96,50 @@ def test_a_display_name_proposal_lands_on_the_existing_page(tmp_path: Path) -> N
     assert out == [{"ref": "person:kojiro-kubo", "committed": True}]
     assert _page(ws, "person:kojiro-kubo").attributes.get("company") == "Macnica"
     assert not (ws / "memory" / "entities" / "person" / "Kojiro Kubo.md").exists()
+
+
+def test_a_ref_differing_only_in_case_is_not_a_page_on_a_case_insensitive_disk(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    """macOS disks ignore case: ``Acme.md`` "exists" when the page is ``acme.md``.
+
+    The writer reads pages from git by their exact path, so resolving a
+    proposal to the summary's ``organization:Acme`` made the write fail, and
+    the whole session's extract with it, on every run.
+    """
+    ws = tmp_path
+    write_entity(
+        ws, "organization:acme",
+        [FieldPatch(kind="attribute", key="domain", value="acme.example",
+                    author="agent", source_ref=None, at=NOW)],
+        create=True, name="Acme",
+    )
+    write_session_summary(
+        ws, "slack:C1:t2", "- Acme asked about retention",
+        last_active=date(2026, 9, 14), entities=["organization:Acme"],
+    )
+    index = AliasIndex(ws / "memory")
+    index.build()
+
+    real_is_file = Path.is_file
+
+    def case_insensitive_is_file(self: Path) -> bool:
+        if real_is_file(self):
+            return True
+        parent = self.parent
+        return parent.is_dir() and any(
+            p.name.lower() == self.name.lower() and real_is_file(p) for p in parent.iterdir())
+
+    monkeypatch.setattr(Path, "is_file", case_insensitive_is_file)
+    proposals = json.dumps([{
+        "ref": "organization:acme", "name": "Acme",
+        "attributes": {"segment": "partner"},
+    }])
+
+    out = discover_entities(
+        ws, "ASSISTANT: Acme is a partner", existing_refs=[],
+        llm_invoke=lambda *a, **k: _Resp(proposals), model="m", alias_index=index,
+    )
+
+    assert out == [{"ref": "organization:acme", "committed": True}]
+    assert _page(ws, "organization:acme").attributes.get("segment") == "partner"

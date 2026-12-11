@@ -6,16 +6,19 @@ import { InboxView } from "@/components/automations/InboxView";
 import { DreamDrawer, type DrawerTarget } from "@/components/DreamDrawer";
 import { FlaggedPairCard, flaggedResolveErrorMessage } from "@/components/FlaggedPairCard";
 import { QuarantineCard } from "@/components/QuarantineCard";
+import { RuleProposalCard, ruleProposalErrorMessage } from "@/components/RuleProposalCard";
 import { SkillSuggestionCard, suggestionErrorMessage } from "@/components/SkillSuggestionCard";
 import { ApprovalCard } from "@/components/thread/ApprovalCard";
 import { Button } from "@/components/ui/button";
 import { NeedsInputForm } from "@/components/workflows/NeedsInputForm";
 import {
   ApiError,
+  acceptRuleProposal,
   acceptSkillSuggestion,
   cancelWorkflowRun,
   decideApproval,
   listPending,
+  rejectRuleProposal,
   rejectSkillSuggestion,
   resolveFlaggedPair,
   runWorkflow,
@@ -25,6 +28,7 @@ import {
   type PendingList,
   type QuarantineRow,
   type ResolveFlaggedBody,
+  type RuleProposal,
   type SkillSuggestion,
   type WorkflowGlobalRun,
 } from "@/lib/api";
@@ -41,6 +45,7 @@ const SOURCE_ORDER = [
   "workflow_run",
   "flagged_pair",
   "skill_suggestion",
+  "rule_proposal",
 ] as const;
 
 // How often an open page re-reads the list, so an item resolved somewhere
@@ -63,7 +68,8 @@ function errMsg(e: unknown): string {
  * Everything that waits on the person, in one place, grouped by where it
  * comes from: approval requests, skill imports in quarantine, paused
  * automation runs, workflow runs waiting for input, memory pairs the dream
- * flagged, and skill suggestions.
+ * flagged, skill suggestions, and shorter versions of pinned rules the dream
+ * proposed.
  *
  * Each item renders with the card its own section uses, fed the record the
  * server returns for it, and resolves through the same routes; an approval
@@ -317,6 +323,28 @@ export function PendingView({
                   resolved(t("pending.notice.resolved"));
                 },
                 (e) => suggestionErrorMessage(e, t),
+              )
+            }
+          />
+        );
+      case "rule_proposal":
+        return (
+          <RuleProposalCard
+            proposal={item.data as unknown as RuleProposal}
+            busy={busy.has(key)}
+            onResolve={(action) =>
+              void track(
+                key,
+                async () => {
+                  if (action === "accept") await acceptRuleProposal(token, item.id);
+                  else await rejectRuleProposal(token, item.id);
+                  resolved(t("pending.notice.resolved"));
+                },
+                (e) => {
+                  // A stale proposal was dropped server-side: re-read so it leaves.
+                  if (e instanceof ApiError && e.status === 409) void refresh();
+                  return ruleProposalErrorMessage(e, t);
+                },
               )
             }
           />

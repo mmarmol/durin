@@ -385,3 +385,85 @@ async def test_pinning_needs_the_write_scope(tmp_path: Path, pin_budget) -> None
     with pytest.raises(ForbiddenError):
         await svc.set_pin(MemoryPinCommand(ref="stance:a", pinned=True), reader)
     assert (await svc.pins(reader)).pins == []
+
+
+# ---------------------------------------------------------------------------
+# rule proposals: a person decides each shorter version the dream proposed
+# ---------------------------------------------------------------------------
+
+_LONG_RULE = " ".join(f"Clause {i}: confirm the mailbox owner before any change."
+                      for i in range(12))
+_SHORT_RULE = "Confirm the mailbox owner before any change."
+
+
+def _proposal(ws: Path) -> str:
+    from durin.memory.pins import set_pin
+    from durin.memory.rule_proposals import list_proposals, run_rule_proposals_pass
+
+    _guidance(ws, "practice:mailbox-changes", _LONG_RULE)
+    set_pin(ws, "practice:mailbox-changes", True, source="webui")
+
+    class _Answer:
+        text, finish_reason = _SHORT_RULE, "stop"
+
+    run_rule_proposals_pass(ws, llm_invoke=lambda *a, **k: _Answer())
+    return list_proposals(ws)[0]["id"]
+
+
+async def test_accepting_a_rule_proposal_rewrites_the_pinned_rule(
+        tmp_path: Path, pin_budget) -> None:
+    from durin.service.memory import RuleProposalCommand, RuleProposalsQuery
+
+    pid = _proposal(tmp_path)
+    svc = MemoryService(lambda: tmp_path)
+    writer = Principal.local()
+
+    listed = await svc.rule_proposals(RuleProposalsQuery(), writer)
+    assert [(p.id, p.ref, p.proposed) for p in listed.proposals] == [
+        (pid, "practice:mailbox-changes", _SHORT_RULE)]
+
+    pins = await svc.accept_rule_proposal(RuleProposalCommand(id=pid), writer)
+
+    assert [p.ref for p in pins.pins] == ["practice:mailbox-changes"]
+    assert pins.tokens == listed.proposals[0].tokens_after
+    assert (await svc.rule_proposals(RuleProposalsQuery(), writer)).proposals == []
+    with pytest.raises(NotFoundError):
+        await svc.accept_rule_proposal(RuleProposalCommand(id=pid), writer)
+
+
+async def test_a_stale_rule_proposal_is_refused_and_a_rejected_one_dropped(
+        tmp_path: Path, pin_budget) -> None:
+    from durin.service.memory import RuleProposalCommand, RuleProposalsQuery
+    from durin.service.types import ConflictError
+
+    pid = _proposal(tmp_path)
+    svc = MemoryService(lambda: tmp_path)
+    writer = Principal.local()
+    _guidance(tmp_path, "practice:mailbox-changes", "Also: log every change.")
+
+    with pytest.raises(ConflictError) as exc:
+        await svc.accept_rule_proposal(RuleProposalCommand(id=pid), writer)
+    assert exc.value.details == {"ref": "practice:mailbox-changes"}
+
+    pid = _proposal(tmp_path)
+    out = await svc.reject_rule_proposal(RuleProposalCommand(id=pid), writer)
+    assert out.ok and out.ref == "practice:mailbox-changes"
+    assert (await svc.rule_proposals(RuleProposalsQuery(), writer)).proposals == []
+    with pytest.raises(NotFoundError):
+        await svc.reject_rule_proposal(RuleProposalCommand(id=pid), writer)
+
+
+async def test_deciding_a_rule_proposal_needs_the_write_scope(
+        tmp_path: Path, pin_budget) -> None:
+    from durin.service.memory import RuleProposalCommand, RuleProposalsQuery
+    from durin.service.principal import Scope
+
+    pid = _proposal(tmp_path)
+    svc = MemoryService(lambda: tmp_path)
+    reader = Principal(subject="t", scopes=frozenset({Scope.MEMORY_READ.value}), kind="remote")
+
+    assert len((await svc.rule_proposals(RuleProposalsQuery(), reader)).proposals) == 1
+    with pytest.raises(ForbiddenError):
+        await svc.accept_rule_proposal(RuleProposalCommand(id=pid), reader)
+    with pytest.raises(ForbiddenError):
+        await svc.reject_rule_proposal(RuleProposalCommand(id=pid), reader)

@@ -1722,7 +1722,16 @@
       "automation_run": "自动化",
       "workflow_run": "工作流运行",
       "flagged_pair": "记忆对",
-      "skill_suggestion": "技能建议"
+      "skill_suggestion": "技能建议",
+      "rule_proposal": "更简短的固定规则"
+    },
+    "ruleProposal": {
+      "intro": "Dream 为这条规则提出了更简短的表述，这条规则会出现在每条消息中。接受后，规则将完全变为提议的文本。",
+      "current": "当前（每条消息中）",
+      "proposed": "提议",
+      "tokens": "每条消息 {{before}} → {{after}} 个 token",
+      "rejectHint": "拒绝会保留该规则；此版本不会再被提议",
+      "stale": "提出后规则已发生变化。下一次 dream 会按当前内容重新查看。"
     },
     "notice": {
       "resumed": "运行已恢复。",

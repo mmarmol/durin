@@ -13,6 +13,7 @@ cursor) is a thin follow-on layer.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +28,30 @@ from durin.memory.entity_page import EntityPage
 from durin.memory.field_patch import FieldPatch
 from durin.memory.llm_invoke import default_llm_invoke, emit_parse_failure
 from durin.memory.memory_writer import WriteResult, write_entity
+from durin.memory.pins import PIN_TYPES
 from durin.memory.query_router import MAX_QUERY_CHARS
+
+# The page types that hold a standing rule. A rule is its text; the occasion
+# it was stated on — the ticket, the date, who asked, what is still pending —
+# is history, and history belongs on the page about that occasion (an event
+# or an artifact). Attributes mined onto a rule from a conversation are that
+# history, and a pinned rule renders every attribute into every prompt: one
+# chat turn about a rule once took it from 133 to 578 tokens. So the
+# attribute stage never mines a rule page, and discovery adds no attribute to
+# a rule that already states itself in a body. A rule page discovery creates
+# keeps its attributes: there they may be the rule itself ("at most 7
+# nodes"), next to a one-line body.
+RULE_TYPES = PIN_TYPES
+
+
+def _rule_with_body(workspace: Path, ref: str) -> bool:
+    """True when ``ref`` is an existing rule page whose body states the rule."""
+    type_, _, slug = ref.partition(":")
+    if type_ not in RULE_TYPES:
+        return False
+    path = Path(workspace) / "memory" / "entities" / type_ / f"{slug}.md"
+    page = EntityPage.from_file(path) if path.is_file() else None
+    return page is not None and bool((page.body or "").strip())
 
 
 def _mine_emit_tool_event(name: str, payload: dict) -> None:
@@ -144,7 +168,13 @@ def extract_entity(
 ) -> WriteResult:
     """Extract attributes for ``entity_ref`` from ``turns`` and apply as dream.
 
+    A rule page (``RULE_TYPES``) is never mined, and no model is called for
+    it: its text is written by the agent and the learnings stage, and what
+    the turns add about it is the history of the occasion.
+
     A model call that fails raises :class:`ProviderError`."""
+    if entity_ref.partition(":")[0] in RULE_TYPES:
+        return WriteResult(entity_ref, committed=False, retries=0)
     llm_invoke = llm_invoke or default_llm_invoke
     # The extract dream respects a delete tombstone — it never re-creates
     # an entity the user deleted (the user overrides by explicitly re-authoring).
@@ -379,7 +409,11 @@ def _page_exists(workspace: Path, ref: str) -> bool:
     type_, _, slug = ref.partition(":")
     if not type_ or not slug:
         return False
-    return (Path(workspace) / "memory" / "entities" / type_ / f"{slug}.md").is_file()
+    path = Path(workspace) / "memory" / "entities" / type_ / f"{slug}.md"
+    # The exact name, not only is_file(): a case-insensitive disk (macOS)
+    # reports "Acme.md" for a page stored as "acme.md", but the writer reads
+    # pages from git by their exact path, so that ref has no page to update.
+    return path.is_file() and path.name in os.listdir(path.parent)
 
 
 def _resolve_existing_ref(
@@ -501,6 +535,8 @@ def discover_entities(
                 llm_invoke=llm_invoke, model=model,
                 confidence_threshold=confidence_threshold,
                 distance_threshold=semantic_distance_threshold)
+        if _rule_with_body(workspace, target or ref):
+            patches = [p for p in patches if p.kind != "attribute"]
         if target is not None:
             # Existing same-type entity already owns this name — update it in
             # place instead of minting a duplicate slug. Leave its name alone.

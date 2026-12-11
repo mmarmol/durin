@@ -1722,7 +1722,16 @@
       "automation_run": "Automatisations",
       "workflow_run": "Exécutions de workflows",
       "flagged_pair": "Paires de mémoire",
-      "skill_suggestion": "Suggestions de skills"
+      "skill_suggestion": "Suggestions de skills",
+      "rule_proposal": "Règles épinglées plus courtes"
+    },
+    "ruleProposal": {
+      "intro": "Le dream propose une formulation plus courte de cette règle, qui figure dans chaque message. Accepter remplace la règle par exactement le texte proposé.",
+      "current": "Aujourd'hui, dans chaque message",
+      "proposed": "Proposition",
+      "tokens": "{{before}} → {{after}} tokens par message",
+      "rejectHint": "Rejeter garde la règle ; cette version n'est plus proposée",
+      "stale": "La règle a changé depuis cette proposition. Le prochain dream la reprend telle qu'elle est."
     },
     "notice": {
       "resumed": "Exécution reprise.",

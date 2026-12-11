@@ -216,6 +216,53 @@ class MemoryPins(Result):
     pins: list[MemoryPin]
 
 
+class RuleProposal(ServiceModel):
+    """A shorter version of a pinned rule the dream proposed. ``current`` is
+    the rule as every prompt carries it today; ``proposed`` the text it would
+    become, alone — accepting removes the rule's attributes."""
+
+    id: str
+    ref: str
+    name: str
+    owner: str  # who pinned it: "person" | "auto"
+    current: str
+    proposed: str
+    tokens_before: int
+    tokens_after: int
+    created_at: str | None = None
+
+
+class RuleProposals(Result):
+    """The proposals waiting on a person, oldest first."""
+
+    proposals: list[RuleProposal]
+
+
+class RuleProposalsQuery(Query):
+    """No inputs."""
+
+
+class RuleProposalCommand(Command):
+    """Accept or reject one proposal; ``id`` comes from the path."""
+
+    id: str
+
+
+class RuleProposalRejected(Result):
+    ok: bool
+    ref: str
+
+
+def rule_proposal_list(workspace: Path) -> list[RuleProposal]:
+    """The listing behind ``GET /api/v1/memory/rule-proposals`` and the
+    Pending page's memory section."""
+    from durin.memory.rule_proposals import list_proposals
+
+    fields = set(RuleProposal.model_fields)
+    return [RuleProposal(**{k: v for k, v in rec.items() if k in fields})
+            for rec in list_proposals(workspace)]
+
+
 class MemoryDocumentForgetCommand(Command):
     slug: str  # reference slug from the path, e.g. "the-durin-handbook"
 
@@ -909,6 +956,73 @@ class MemoryService:
                 details={k: result[k] for k in ("tokens", "person_tokens", "budget")})
         return MemoryPins(**{k: result[k] for k in
                              ("budget", "tokens", "person_tokens", "over_budget", "pins")})
+
+    @route(
+        "GET",
+        "/api/v1/memory/rule-proposals",
+        scope=Scope.MEMORY_READ.value,
+        request_model=RuleProposalsQuery,
+        response_model=RuleProposals,
+        summary="Shorter versions of the pinned rules the dream proposed, for a person to decide",
+    )
+    async def rule_proposals(
+        self, query: RuleProposalsQuery, principal: Principal
+    ) -> RuleProposals:
+        principal.require(Scope.MEMORY_READ)
+        return RuleProposals(proposals=rule_proposal_list(self._workspace_resolver()))
+
+    @route(
+        "POST",
+        "/api/v1/memory/rule-proposals/{id}/accept",
+        scope=Scope.MEMORY_WRITE.value,
+        request_model=RuleProposalCommand,
+        response_model=MemoryPins,
+        summary="Accept a proposal: the pinned rule becomes the proposed text",
+    )
+    async def accept_rule_proposal(
+        self, cmd: RuleProposalCommand, principal: Principal
+    ) -> MemoryPins:
+        principal.require(Scope.MEMORY_WRITE)
+        import asyncio
+
+        from durin.memory.pins import pin_overview
+        from durin.memory.rule_proposals import accept_proposal
+        from durin.service.types import ConflictError, NotFoundError
+
+        ws = self._workspace_resolver()
+        # Git writes plus a walk of the guidance pages: off the event loop.
+        result = await asyncio.to_thread(accept_proposal, ws, cmd.id, source="webui")
+        if result.get("error") == "not_found":
+            raise NotFoundError(f"proposal not found: {cmd.id}")
+        if result.get("error") == "stale":
+            raise ConflictError(
+                "the rule changed since this proposal was made; it was dropped, and "
+                "the next dream looks at the rule as it is now",
+                details={"ref": result["ref"]})
+        return MemoryPins(**await asyncio.to_thread(pin_overview, ws))
+
+    @route(
+        "POST",
+        "/api/v1/memory/rule-proposals/{id}/reject",
+        scope=Scope.MEMORY_WRITE.value,
+        request_model=RuleProposalCommand,
+        response_model=RuleProposalRejected,
+        summary="Reject a proposal: this version of the rule is not proposed again",
+    )
+    async def reject_rule_proposal(
+        self, cmd: RuleProposalCommand, principal: Principal
+    ) -> RuleProposalRejected:
+        principal.require(Scope.MEMORY_WRITE)
+        import asyncio
+
+        from durin.memory.rule_proposals import reject_proposal
+        from durin.service.types import NotFoundError
+
+        # The store's cross-process lock may wait on the nightly pass.
+        result = await asyncio.to_thread(reject_proposal, self._workspace_resolver(), cmd.id)
+        if result.get("error") == "not_found":
+            raise NotFoundError(f"proposal not found: {cmd.id}")
+        return RuleProposalRejected(ok=True, ref=result["ref"])
 
     # -- writes --------------------------------------------------------------
 

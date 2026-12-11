@@ -392,3 +392,107 @@ def test_discover_manifest_query_is_bounded_and_recent(tmp_path, monkeypatch):
                       llm_invoke=lambda *a, **k: _Resp("[]"), model="m")
     assert len(seen["query"]) <= MAX_QUERY_CHARS
     assert "newest fact about mxhero" in seen["query"]
+
+
+# ---------------------------------------------------------------------------
+# A rule is its text: extraction adds no history to it
+# ---------------------------------------------------------------------------
+
+_RULE = "feedback:no-stack-details"
+_RULE_TEXT = ("Never give customers details of our technology stack, in replies, "
+              "drafts or internal notes.")
+_HISTORY = {"origin_ticket": "4711", "date_established": "2026-03-02",
+            "pending_decisions": ["clean old notes"], "pinned_status": "not pinned"}
+
+
+def _rule_page(ws):
+    write_entity(ws, _RULE, [FieldPatch(kind="body_append", value=_RULE_TEXT,
+                 author="agent", source_ref="s", at=NOW)],
+                 create=True, name="Never disclose the stack")
+
+
+def _counting(text):
+    calls = []
+
+    def inv(prompt, **kw):
+        calls.append(prompt)
+        return text
+    return inv, calls
+
+
+def test_the_attribute_stage_never_mines_a_rule_page(tmp_path):
+    from durin.memory.pins import pin_cost
+    _rule_page(tmp_path)
+    before = pin_cost(_page(tmp_path, _RULE))
+    inv, calls = _counting(json.dumps(_HISTORY))
+
+    r = extract_entity(tmp_path, _RULE, "USER: remember this rule, it came from #4711",
+                       llm_invoke=inv)
+
+    assert r.committed is False and calls == []          # no model call either
+    page = _page(tmp_path, _RULE)
+    assert page.attributes == {} and pin_cost(page) == before
+
+
+def test_discovery_adds_no_attribute_to_a_rule_that_states_itself(tmp_path):
+    _rule_page(tmp_path)
+    body = _page(tmp_path, _RULE).body
+    proposals = json.dumps([{
+        "ref": _RULE, "name": "Never disclose the stack", "turn": 3,
+        "relations": [{"to": "event:stack-leak", "type": "detailed_in"}],
+        "attributes": _HISTORY,
+    }])
+    discover_entities(tmp_path, "USER: the leak in #4711", existing_refs=[],
+                      llm_invoke=lambda *a, **k: _Resp(proposals), model="m")
+
+    page = _page(tmp_path, _RULE)
+    assert page.attributes == {}
+    assert page.body == body
+    # What is not history-as-attributes still lands: the link to the occasion.
+    assert {"to": "event:stack-leak", "type": "detailed_in"} in page.relations
+
+
+def test_a_rule_discovery_creates_keeps_the_attributes_that_carry_it(tmp_path):
+    proposals = json.dumps([{
+        "ref": "practice:diagram-size", "name": "Diagram size", "turn": 2,
+        "significance": "User preference for diagram complexity.",
+        "attributes": {"max_nodes": 7},
+    }])
+    discover_entities(tmp_path, "USER: no more than 7 nodes per diagram",
+                      existing_refs=[], llm_invoke=lambda *a, **k: _Resp(proposals),
+                      model="m")
+
+    page = _page(tmp_path, "practice:diagram-size")
+    assert page.attributes == {"max_nodes": 7}
+
+
+def test_a_conversation_about_a_pinned_rule_does_not_grow_it(tmp_path):
+    """The whole extract over a session where the agent saved and pinned a
+    rule: the rule's cost in every prompt is what it was."""
+    from durin.memory.extract_runner import run_extract_for_session
+    from durin.memory.pins import pin_cost
+
+    _rule_page(tmp_path)
+    write_entity(tmp_path, _RULE, [FieldPatch(kind="attribute", key="always_on",
+                 value=True, author="user", source_ref="webui", at=NOW)], curation=True)
+    before = pin_cost(_page(tmp_path, _RULE))
+    sdir = tmp_path / "sessions"
+    sdir.mkdir()
+    session = sdir / "chat.jsonl"
+    call = {"role": "assistant", "content": "", "tool_calls": [{
+        "id": "c1", "type": "function", "function": {
+            "name": "memory_upsert_entity",
+            "arguments": json.dumps({"ref": _RULE, "pinned": True})}}]}
+    session.write_text("\n".join(json.dumps(m) for m in [
+        {"_type": "metadata", "key": "chat"},
+        {"role": "user", "content": "Save it: never share our stack. It leaked in #4711."},
+        call,
+        {"role": "assistant", "content": "Saved, but the pinned budget is full."},
+    ]), encoding="utf-8")
+    inv, calls = _counting(json.dumps(_HISTORY))
+
+    run_extract_for_session(tmp_path, session, llm_invoke=inv,
+                            discover=False, skill_signals=False, learnings=False)
+
+    assert calls == []
+    assert pin_cost(_page(tmp_path, _RULE)) == before

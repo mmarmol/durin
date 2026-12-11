@@ -1447,7 +1447,16 @@
       "automation_run": "Automatizaciones",
       "workflow_run": "Corridas de workflows",
       "flagged_pair": "Pares de memoria",
-      "skill_suggestion": "Sugerencias de skills"
+      "skill_suggestion": "Sugerencias de skills",
+      "rule_proposal": "Reglas fijas más cortas"
+    },
+    "ruleProposal": {
+      "intro": "El dream propone una redacción más corta para esta regla, que va en cada mensaje. Si aceptas, la regla pasa a ser exactamente el texto propuesto.",
+      "current": "Hoy, en cada mensaje",
+      "proposed": "Propuesta",
+      "tokens": "{{before}} → {{after}} tokens por mensaje",
+      "rejectHint": "Rechazar deja la regla como está; esta versión no se vuelve a proponer",
+      "stale": "La regla cambió desde que se propuso esto. El próximo dream la mira como está ahora."
     },
     "notice": {
       "resumed": "Corrida reanudada.",

@@ -7,6 +7,7 @@ import { DreamDrawer, type DrawerTarget } from "@/components/DreamDrawer";
 import {
   fetchDreamDigest,
   fetchFlaggedPairs,
+  fetchRuleProposals,
   fetchSkillSuggestions,
   runCronJob,
   type DreamDigest,
@@ -152,7 +153,7 @@ function LastRunCard({ lastRun, running }: LastRunCardProps) {
 }
 
 /** The Pending sections that hold the dream's own decisions. */
-export type DreamPendingSource = "flagged_pair" | "skill_suggestion";
+export type DreamPendingSource = "flagged_pair" | "skill_suggestion" | "rule_proposal";
 
 interface DreamViewProps {
   /** Opens Pending at the section of the dream's decisions. */
@@ -169,9 +170,10 @@ export function DreamView({ onOpenPending }: DreamViewProps) {
   const [drawerTarget, setDrawerTarget] = useState<DrawerTarget | null>(null);
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
-  // The dream's decisions waiting in Pending: memory pairs it flagged and
-  // skill changes it suggested. They are decided there, not here.
-  const [decisions, setDecisions] = useState({ pairs: 0, suggestions: 0 });
+  // The dream's decisions waiting in Pending: memory pairs it flagged, skill
+  // changes it suggested and shorter pinned rules it proposed. They are
+  // decided there, not here.
+  const [decisions, setDecisions] = useState({ pairs: 0, suggestions: 0, rules: 0 });
 
   useEffect(() => {
     let cancelled = false;
@@ -194,9 +196,10 @@ export function DreamView({ onOpenPending }: DreamViewProps) {
 
   const refreshDecisions = useCallback(() => {
     let cancelled = false;
-    Promise.all([fetchFlaggedPairs(token), fetchSkillSuggestions(token)])
-      .then(([pairs, suggestions]) => {
-        if (!cancelled) setDecisions({ pairs: pairs.length, suggestions: suggestions.length });
+    Promise.all([fetchFlaggedPairs(token), fetchSkillSuggestions(token), fetchRuleProposals(token)])
+      .then(([pairs, suggestions, rules]) => {
+        if (!cancelled)
+          setDecisions({ pairs: pairs.length, suggestions: suggestions.length, rules: rules.length });
       })
       .catch(() => undefined);
     return () => {
@@ -262,7 +265,7 @@ export function DreamView({ onOpenPending }: DreamViewProps) {
 
   // Live items (this run) on top of the persisted digest, newest-first.
   const events = [...liveEvents, ...(digest?.events ?? [])];
-  const waiting = decisions.pairs + decisions.suggestions;
+  const waiting = decisions.pairs + decisions.suggestions + decisions.rules;
 
   return (
     // position:relative so the drawer's absolute positioning is scoped here.
@@ -295,7 +298,15 @@ export function DreamView({ onOpenPending }: DreamViewProps) {
         <button
           type="button"
           className="shrink-0 border-b border-border/40 px-4 py-2 text-left text-[13px] font-medium text-primary transition-colors hover:bg-accent/40"
-          onClick={() => onOpenPending(decisions.pairs > 0 ? "flagged_pair" : "skill_suggestion")}
+          onClick={() =>
+            onOpenPending(
+              decisions.pairs > 0
+                ? "flagged_pair"
+                : decisions.suggestions > 0
+                  ? "skill_suggestion"
+                  : "rule_proposal",
+            )
+          }
         >
           {t("dream.pendingDecisions", { count: waiting })}
         </button>

@@ -86,6 +86,27 @@ def _flagged_pair(ws: Path) -> None:
                 reasoning="same email address")
 
 
+def _rule_proposal(ws: Path) -> None:
+    # A real pinned rule and the nightly pass, with a model that answers.
+    from datetime import datetime, timezone
+
+    from durin.memory.field_patch import FieldPatch
+    from durin.memory.memory_writer import write_entity
+    from durin.memory.pins import set_pin
+    from durin.memory.rule_proposals import run_rule_proposals_pass
+
+    long_rule = " ".join(f"Step {i}: confirm the mailbox owner before any change." for i in range(12))
+    write_entity(ws, "practice:mailbox-changes", [FieldPatch(
+        kind="body_append", value=long_rule, author="agent", source_ref="s",
+        at=datetime(2026, 6, 5, tzinfo=timezone.utc))], create=True, name="Mailbox changes")
+    set_pin(ws, "practice:mailbox-changes", True, source="webui", token_budget=100_000)
+
+    class _Answer:
+        text, finish_reason = "Confirm the mailbox owner before any change.", "stop"
+
+    assert run_rule_proposals_pass(ws, llm_invoke=lambda *a, **k: _Answer())["proposed"] == 1
+
+
 def _seed_all(ws: Path) -> None:
     _approval(ws)
     _quarantine(ws)
@@ -93,6 +114,7 @@ def _seed_all(ws: Path) -> None:
     _paused_automation_run(ws)
     _needs_input_run(ws, "triage", "wrun1", origin="websocket:chat-1")
     _flagged_pair(ws)
+    _rule_proposal(ws)
 
 
 def _sources(result) -> list[str]:
@@ -102,16 +124,16 @@ def _sources(result) -> list[str]:
 # -- the list ------------------------------------------------------------------
 
 
-def test_the_list_merges_all_six_sources(tmp_path):
+def test_the_list_merges_all_seven_sources(tmp_path):
     _seed_all(tmp_path)
 
     result = collect_pending(tmp_path, ADMIN)
 
     assert _sources(result) == [
-        "approval", "automation_run", "flagged_pair",
+        "approval", "automation_run", "flagged_pair", "rule_proposal",
         "skill_quarantine", "skill_suggestion", "workflow_run",
     ]
-    assert result.count == 6 and result.errors == []
+    assert result.count == 7 and result.errors == []
 
 
 @pytest.mark.asyncio
@@ -121,7 +143,7 @@ async def test_the_route_serves_the_same_list(tmp_path):
 
     result = await service.list(PendingQuery(), ADMIN)
 
-    assert result.count == 6
+    assert result.count == 7
 
 
 def test_a_workflow_run_started_by_an_automation_is_left_to_automations(tmp_path):
@@ -255,6 +277,14 @@ def test_each_item_carries_its_sources_record_and_how_to_resolve_it(tmp_path):
     assert suggestion.data["skill"] == "x" and suggestion.data["reason"] == "clearer steps"
     assert [a.name for a in suggestion.resolve.actions] == ["accept", "reject"]
 
+    rule = items["rule_proposal"]
+    assert rule.title == "Mailbox changes" and rule.data["ref"] == "practice:mailbox-changes"
+    assert rule.data["proposed"] == "Confirm the mailbox owner before any change."
+    assert rule.data["tokens_after"] < rule.data["tokens_before"]
+    base = f"/api/v1/memory/rule-proposals/{rule.id}"
+    assert [(a.name, a.path) for a in rule.resolve.actions] == [
+        ("accept", f"{base}/accept"), ("reject", f"{base}/reject")]
+
     for item in items.values():
         assert item.title and item.created_at
 
@@ -298,5 +328,5 @@ def test_a_failing_source_is_reported_and_the_others_still_listed(tmp_path, monk
 
     result = collect_pending(tmp_path, ADMIN)
 
-    assert "flagged_pair" not in _sources(result) and result.count == 5
+    assert "flagged_pair" not in _sources(result) and result.count == 6
     assert [(e.source, e.detail) for e in result.errors] == [("flagged_pair", "disk unreadable")]

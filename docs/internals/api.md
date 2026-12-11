@@ -574,7 +574,8 @@ the authoritative field definitions.
 **`GET /api/v1/pending`** (`PendingService`) is everything that waits on a
 person, in one list: approval requests, skill imports in quarantine, automation
 runs paused on an approval or a question, workflow runs waiting for input,
-memory pairs the dream flagged, and skill suggestions. The route only
+memory pairs the dream flagged, skill suggestions, and shorter versions of
+pinned rules the dream proposed. The route only
 aggregates — each source is read through its own listing function, the one
 behind its own route — and answers `{items, count, errors}`. A quarantined skill
 import that a pending install request names is listed once, as that request:

@@ -198,7 +198,9 @@ class MemoryUpsertEntityTool(Tool):
             return {"applied": False, "reason": (
                 f"it costs {result['tokens']} tokens and the pages already pinned by a "
                 f"person take {result['person_tokens']} of the {result['budget']} budget; "
-                "ask the user which pinned rule to take out")}
+                "show the user the pinned rules below, with what each costs, and ask "
+                "which one to take out"),
+                "pinned_by_person": result["person_pins"]}
         if result.get("error"):
             return {"applied": False, "reason": (
                 "only feedback, stance and practice entities can be pinned"
